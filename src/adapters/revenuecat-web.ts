@@ -26,7 +26,7 @@ let currentUserId: string | null = null;
 let apiKey: string | null = null;
 let pendingUserSetup: string | null = null;
 
-const ANONYMOUS_USER_ID = '$RCAnonymousID:credits_viewer';
+let requestedUserId: string | null = null;
 
 /** Configure the web adapter with RevenueCat API key. */
 export function configureConsumablesWebAdapter(revenueCatApiKey: string): void {
@@ -35,15 +35,16 @@ export function configureConsumablesWebAdapter(revenueCatApiKey: string): void {
 
 async function ensureInitialized(requireUser = false): Promise<Purchases> {
   if (!apiKey) throw new Error('RevenueCat not configured');
-  if (requireUser && !currentUserId) {
+  if (requireUser && (!currentUserId || currentUserId !== requestedUserId)) {
     throw new Error('RevenueCat user not set');
   }
 
   if (!purchasesInstance) {
     const SDK = await import('@revenuecat/purchases-js');
-    purchasesInstance = SDK.Purchases.configure({
+    purchasesInstance ??= SDK.Purchases.configure({
       apiKey,
-      appUserId: currentUserId || ANONYMOUS_USER_ID,
+      appUserId:
+        currentUserId ?? SDK.Purchases.generateRevenueCatAnonymousAppUserId(),
     });
   }
   return purchasesInstance;
@@ -55,12 +56,14 @@ export async function setConsumablesWebUser(
   email?: string
 ): Promise<void> {
   if (!apiKey) return;
+  requestedUserId = userId;
   if (currentUserId === userId && purchasesInstance) return;
   if (pendingUserSetup === userId) return;
 
   pendingUserSetup = userId;
   try {
     const SDK = await import('@revenuecat/purchases-js');
+    if (requestedUserId !== userId) return;
     if (purchasesInstance) purchasesInstance.close();
     purchasesInstance = SDK.Purchases.configure({
       apiKey,
@@ -75,12 +78,14 @@ export async function setConsumablesWebUser(
       }
     }
   } finally {
-    pendingUserSetup = null;
+    if (pendingUserSetup === userId) pendingUserSetup = null;
   }
 }
 
 /** Clear the current user (on logout). */
 export function clearConsumablesWebUser(): void {
+  requestedUserId = null;
+  pendingUserSetup = null;
   if (purchasesInstance) {
     purchasesInstance.close();
     purchasesInstance = null;
@@ -176,9 +181,28 @@ export function createConsumablesWebAdapter(): ConsumablesAdapter {
         throw new Error(`Package not found: ${params.packageId}`);
       }
 
-      const result = await purchases.purchase({
-        rcPackage: packageToPurchase,
-      });
+      const { ErrorCode, PurchasesError } =
+        await import('@revenuecat/purchases-js');
+      if (
+        purchases !== purchasesInstance ||
+        !currentUserId ||
+        currentUserId !== requestedUserId
+      ) {
+        throw new Error('The purchasing account changed.');
+      }
+      const result = await purchases
+        .purchase({ rcPackage: packageToPurchase })
+        .catch((error: unknown) => {
+          if (
+            error instanceof PurchasesError &&
+            error.errorCode === ErrorCode.UserCancelledError
+          ) {
+            throw Object.assign(new Error(error.message), {
+              userCancelled: true,
+            });
+          }
+          throw error;
+        });
 
       const product = packageToPurchase.rcBillingProduct;
       const metadata = ((product as unknown as Record<string, unknown>)
@@ -186,13 +210,16 @@ export function createConsumablesWebAdapter(): ConsumablesAdapter {
       const credits =
         typeof metadata.credits === 'number' ? metadata.credits : 0;
 
-      // Extract transaction ID from the result
-      const nonSubTransactions =
-        result.customerInfo.nonSubscriptionTransactions || [];
-      const latestTransaction =
-        nonSubTransactions[nonSubTransactions.length - 1];
-      const transactionId =
-        latestTransaction?.transactionIdentifier || `web_${Date.now()}`;
+      const transaction = result.storeTransaction;
+      if (
+        !transaction?.storeTransactionId ||
+        transaction.productIdentifier !== product.identifier
+      ) {
+        throw new Error(
+          'The store has not confirmed this credit purchase yet.'
+        );
+      }
+      const transactionId = transaction.storeTransactionId;
 
       return {
         transactionId,
