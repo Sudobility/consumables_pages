@@ -1,4 +1,4 @@
-# Consumables Pages
+# consumables_pages
 
 > **Git policy — never auto-commit or auto-push.** Leave your work in the working tree.
 > Run `git commit`, `git push`, `gh pr create`, or `scripts/push_all.sh` **only when the user
@@ -6,91 +6,83 @@
 > finishing a task is not permission to commit it. Stay on the current branch; do not create
 > feature branches for code changes.
 
-React web UI components for the consumable-credits system (credit store,
-purchase/usage history, paywall dialog, coupon pages, balance badge).
+UI for the consumable-credits system (credit store, paywall dialog,
+purchase/usage history, coupon pages, balance badge) and the RevenueCat
+adapters, for **web and React Native apps from one source**. `README.md` shows
+how an app wires it. It replaced `consumables_pages_rn` (plan
+`sudobility/plans/ui.md`, decision 20; `mcp_pages` is the template).
 
-- **npm name**: `@sudobility/consumables_pages` — published to **GitHub Packages**
-  (`.npmrc`: `@sudobility:registry=https://npm.pkg.github.com`), not public npm.
-- **License**: BUSL-1.1
+- npm name `@sudobility/consumables_pages`, published to GitHub Packages
+  (`.npmrc`: `@sudobility:registry=https://npm.pkg.github.com`). BUSL-1.1.
 
-## Stack
+## Rules
 
-- TypeScript (strict, `jsx: react-jsx`) targeting React 18/19. Bun is the package manager.
-- **Build**: Vite library mode (ESM only, single `dist/index.js` + `.d.ts` via `vite-plugin-dts`).
-- **Test**: Vitest + jsdom + React Testing Library.
-- **Style**: Tailwind utility classes (host provides Tailwind); theming via `@sudobility/design`.
+- **Import UI only from `@sudobility/ui` and its subpaths**
+  (`@sudobility/ui/components`, …): no `react-dom`, `react-native`,
+  `nativewind`, `react-native-svg`, `@sudobility/components(-rn)`, DOM element
+  (`<div>`, `<svg>`), `window`, `document` or `navigator`. ESLint forbids these,
+  and `tests/design-system.test.ts` holds every source file to it. The
+  contract types (`ui/src/components/contract.ts`) are what both platforms
+  accept, so a typecheck here is the check for both. Need something the
+  contract lacks? Add it to `@sudobility/components` and
+  `@sudobility/components-rn`, regenerate the contract in `ui`, never a
+  platform file here.
+- Non-UI libraries stay as they are: `@sudobility/consumables_client` (hooks,
+  `ConsumablesApiClient`, the `ConsumablesAdapter` seam), `@sudobility/types`.
+- Behavior that differs by device is a branch on `UI_PLATFORM` (the adapter
+  pick, the RN adapter's `apple`/`google` source) or a breakpoint class, in
+  the same file. Responsive layout is classes NativeWind also understands:
+  history pages render a table in `hidden sm:flex` and cards in `sm:hidden`;
+  the store grid is a wrapping `Row` of `w-full sm:w-1/2 lg:w-1/3` cells (no
+  CSS grid on React Native). Keep the table: it is the only place the
+  `column*` labels are shown.
+- Colors are the theme's semantic classes only (`text-foreground`,
+  `text-muted-foreground`, `bg-muted`, `bg-card`, `border-border`,
+  `text-info`, `bg-warning/10`, …) or the components' `color`/`variant` props.
+  Never a palette class (`gray-600`, `text-white`, `bg-theme-*`):
+  `tests/design-system.test.ts` enforces it with an empty allow list.
+- Presentational components (`CreditStorePage`, `CreditPaywallDialog`,
+  `PurchaseHistoryPage`, `UsageHistoryPage`, `CreditBalanceBadge`) take data,
+  callbacks, `labels` and `formatters` via props. Connected ones
+  (`RevenueCatCreditStore`, `CreditHistoryPage`, the coupon pages) call
+  `consumables_client`; the host initializes it first. No fetching, purchase
+  or persistence logic here: it belongs in `consumables_client`.
+- The coupon forms are not HTML forms: the browser's `required`/`type`/`min`
+  checks are code (`parseCredits`, `parseLocalDateTime`, the email pattern)
+  and the submit buttons stay disabled until they hold. The expiry is
+  `YYYY-MM-DD HH:MM` read as local time, parsed by hand, never by
+  `new Date(text)`. Their copy is hardcoded English (no `labels` yet).
+- The pages do not scroll: the host puts them in its scrolling screen (on
+  React Native a `ScrollView` with the safe-area insets). The paywall is the
+  shared `FormModal`, which scrolls its own body.
+
+## The RevenueCat adapters (`src/adapters/`)
+
+Implementations of `consumables_client`'s `ConsumablesAdapter`, one per SDK,
+both optional peers loaded lazily: `revenuecat-web.ts`
+(`@revenuecat/purchases-js`, `import()`) and `revenuecat-rn.ts`
+(`react-native-purchases`, `require`, plus `createNativeCreditAdapter` for a
+host bridging another store module). Each SDK load sits **directly in a `try`
+block**: that is what makes Metro treat it as an optional dependency, so an
+RN app without the web SDK still bundles (and a web bundle reports the RN SDK
+as not installed). `configureConsumablesAdapter` / `createConsumablesAdapter`
+/ `set|clear|hasConsumablesUser` pick the SDK from `UI_PLATFORM`.
+`tests/revenuecat-rn.test.ts` holds the RN adapter to the web adapter's rules
+(catalog readable signed out, purchase only as a set user, the same refusals
+without a key, a failed login retried before a purchase).
 
 ## Commands
 
-```bash
-bun run build        # tsc (typecheck gate) -> vite build -> scripts/fix-esm-imports.mjs
-bun run dev          # tsc --watch
-bun run typecheck    # bunx tsc --noEmit
-bun run test:unit    # vitest run    (NOTE: `bun test` runs Bun's own runner, NOT vitest)
-bun run test:watch   # vitest watch
-bun run lint         # bunx eslint src   (lint:fix adds --fix)
-bun run format       # prettier --write src
-bun run verify       # typecheck + lint + test:unit + build
-bun run clean        # rm -rf dist
-```
+    bun run test:unit   # vitest (never `bun test`)
+    bun run verify      # typecheck + lint + test:unit + build
 
-## Architecture
+Build is plain `tsc` (`tsconfig.build.json`) then `scripts/fix-esm-imports.mjs`.
+Styling is Tailwind class names the host app compiles (NativeWind on React
+Native, which reads `src` through the `react-native` export condition; `src`
+is in `files`).
 
-Two kinds of components, both exported from `src/index.ts`:
-
-- **Presentational** — `CreditStorePage`, `PurchaseHistoryPage`, `UsageHistoryPage`,
-  `CreditBalanceBadge`, `CreditPaywallDialog`. All data, callbacks, loading/error state,
-  user-facing strings (`*Labels`) and formatting (`*Formatters`) arrive via props. No internal
-  data fetching, no hooks, no hardcoded copy. Prop types live in `src/types.ts`.
-- **Connected** — `RevenueCatCreditStore`, `CreditHistoryPage`, `RedeemCreditCouponPage`,
-  `ManageCreditCouponsPage`. These call `@sudobility/consumables_client` hooks/clients at
-  runtime (e.g. `usePurchaseHistory`, `useUsageHistory`, `ConsumablesApiClient`) and render the
-  presentational components with the results. The host must initialize the consumables client
-  singleton before rendering these.
-
-`src/adapters/` holds the **web RevenueCat adapter** — the web implementation of
-`consumables_client`'s `ConsumablesAdapter` seam (lives here so platform-agnostic logic never
-depends on a platform SDK). Inject via `initializeConsumables({ adapter: createConsumablesWebAdapter() })`.
-`@revenuecat/purchases-js` is lazy-loaded.
-
-`src/controls.ts` is the single source for every control's class string.
-
-## Conventions
-
-- **The design system is the only source of colour.** No palette classes (`bg-blue-600`,
-  `text-white`, `bg-theme-*`) anywhere. Every control's classes come from `src/controls.ts`
-  (`primaryButtonClass()`, `quietButtonClass()`, `inputClass()`), which read `variants.*` from
-  `@sudobility/design`. These are **functions called during render**, never module-level
-  constants — a constant computed at import time can run before the host configures its theme and
-  would freeze the un-themed palette. `FIELD_HEIGHT_CLASS` (`h-11`) keeps a field and the button
-  beside it the same height. `src/__tests__/design-system.test.ts` enforces all of this with an
-  **empty allow list**.
-- Responsive pattern: `hidden sm:block` desktop tables, `sm:hidden` mobile cards;
-  `sm:grid-cols-2 lg:grid-cols-3` for the store grid. Components also ship `dark:` variants.
-- No CSS files / modules / styled-components — Tailwind utilities only.
-
-## Gotchas
-
-- **`@sudobility/design` is a peer dep and a Vite build external — never bundled** (see the
-  `external` list in `vite.config.ts`). The host calls `configureTheme()` on its own copy; a
-  bundled copy is a second, unconfigured module instance that answers with the un-themed palette.
-  That once shipped a blue Buy button into a red app with every test green (tests also run
-  un-themed). `react`, `react-dom`, `consumables_client`, and `@sudobility/types` are external too.
-- **`consumables_client` is a runtime peer dep, not types-only.** The connected components above
-  call its hooks/clients; `@sudobility/types` supplies shared record types
-  (`ConsumablePurchaseRecord`, `ConsumableUsageRecord`, `ConsumableSource`).
-- **Host must provide & configure Tailwind** and include `dist/**/*.js` in its content sources,
-  or components render unstyled (by design — Tailwind is not bundled). See README.
-- **Coupon pages' copy is hardcoded English** (`CreditCouponPages.tsx`), unlike the store/history
-  pages which take `labels`. A non-English host shows English there until they also take labels.
-- **Build is Vite, not plain tsc.** `tsc` in the build script is only a typecheck gate
-  (`tsconfig.json` has `noEmit: true`); the actual emit is `vite build`, then
-  `scripts/fix-esm-imports.mjs` rewrites relative specifiers to Node-resolvable paths.
-  `tsconfig.build.json` exists but is not referenced by current scripts.
-
-## Publishing
-
-CI (`.github/workflows/ci-cd.yml`, the shared `johnqh/workflows` unified pipeline) publishes to
-GitHub Packages on push to `main`/`develop`. For a manual publish: bump `version` in
-`package.json`, confirm peer-dep ranges, then `bun run build` (via `prepublishOnly`). `files`
-ships `dist` and this `CLAUDE.md`.
+Before `@sudobility/ui` is published, test against the sibling working trees:
+from `~/projects`, `ui/scripts/dev-sync.sh
+mail_box_components,mail_box_components_rn,ui,building_blocks,building_blocks_rn
+consumables_pages`. A `bun install` here replaces the copies; run it again
+after one.

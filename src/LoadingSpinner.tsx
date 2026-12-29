@@ -1,26 +1,18 @@
 /**
- * @fileoverview Shared internal loading spinner component used across all page
- * components. Extracted to reduce markup duplication and centralize accessibility
- * attributes.
+ * @fileoverview Shared internal loading indicator used across all page
+ * components. Internal -- not exported from the package barrel.
  */
 
-import { colors } from '@sudobility/design';
+import { Center, Spinner } from '@sudobility/ui/components';
 
 /**
- * Renders a centered spinning loading indicator with appropriate ARIA attributes.
- * Internal component -- not exported from the package barrel.
+ * A centred spinner, announced as a status ("Loading"). The shared
+ * `Spinner` draws in the theme's colours on every platform.
  */
 export function LoadingSpinner() {
   return (
-    <div
-      className='flex justify-center py-12'
-      role='status'
-      aria-label='Loading'
-      aria-busy='true'
-    >
-      <div
-        className={`animate-spin rounded-full h-8 w-8 border-b-2 ${colors.component.alert.info.icon.replace(/text-/g, 'border-')}`}
-      />
-    </div>
+    <Center className='py-12'>
+      <Spinner loadingText='Loading' />
+    </Center>
   );
 }

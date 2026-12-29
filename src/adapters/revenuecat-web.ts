@@ -28,6 +28,20 @@ let pendingUserSetup: string | null = null;
 
 let requestedUserId: string | null = null;
 
+/**
+ * Loads `@revenuecat/purchases-js`, an optional peer. The import sits directly
+ * in a `try` block so that Metro, bundling this module into a React Native app
+ * that does not install the web SDK, treats it as an optional dependency
+ * instead of failing the bundle.
+ */
+async function loadSdk(): Promise<typeof import('@revenuecat/purchases-js')> {
+  try {
+    return await import('@revenuecat/purchases-js');
+  } catch {
+    throw new Error('@revenuecat/purchases-js is not installed');
+  }
+}
+
 /** Configure the web adapter with RevenueCat API key. */
 export function configureConsumablesWebAdapter(revenueCatApiKey: string): void {
   apiKey = revenueCatApiKey;
@@ -40,7 +54,7 @@ async function ensureInitialized(requireUser = false): Promise<Purchases> {
   }
 
   if (!purchasesInstance) {
-    const SDK = await import('@revenuecat/purchases-js');
+    const SDK = await loadSdk();
     purchasesInstance ??= SDK.Purchases.configure({
       apiKey,
       appUserId:
@@ -62,7 +76,7 @@ export async function setConsumablesWebUser(
 
   pendingUserSetup = userId;
   try {
-    const SDK = await import('@revenuecat/purchases-js');
+    const SDK = await loadSdk();
     if (requestedUserId !== userId) return;
     if (purchasesInstance) purchasesInstance.close();
     purchasesInstance = SDK.Purchases.configure({
@@ -181,8 +195,7 @@ export function createConsumablesWebAdapter(): ConsumablesAdapter {
         throw new Error(`Package not found: ${params.packageId}`);
       }
 
-      const { ErrorCode, PurchasesError } =
-        await import('@revenuecat/purchases-js');
+      const { ErrorCode, PurchasesError } = await loadSdk();
       if (
         purchases !== purchasesInstance ||
         !currentUserId ||

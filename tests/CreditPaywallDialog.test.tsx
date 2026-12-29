@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-import { CreditPaywallDialog } from '../CreditPaywallDialog';
-import type { CreditPaywallDialogProps } from '../types';
+import { CreditPaywallDialog } from '../src/CreditPaywallDialog';
+import type { CreditPaywallDialogProps } from '../src/types';
 
 const labels: CreditPaywallDialogProps['labels'] = {
   paywallTitle: 'Out of credits',
@@ -74,7 +74,7 @@ describe('CreditPaywallDialog', () => {
   });
 
   it('prints one heading, not the store’s as well', () => {
-    // The store renders its own <h1>; inside the dialog that would be a
+    // The store renders its own heading; inside the dialog that would be a
     // second title saying the same thing.
     renderDialog();
     expect(screen.queryByText('Credit Store')).not.toBeInTheDocument();
@@ -100,17 +100,28 @@ describe('CreditPaywallDialog', () => {
   });
 
   it('closes on a press on the backdrop', () => {
-    const { props, container } = renderDialog();
-    fireEvent.mouseDown(container.firstChild as Element);
+    // The shared FormModal portals to the body; its backdrop is the
+    // dialog's sibling, hidden from assistive technology.
+    const { props } = renderDialog();
+    const backdrop = screen.getByRole('dialog').previousElementSibling;
+    expect(backdrop).toHaveAttribute('aria-hidden', 'true');
+    fireEvent.click(backdrop as Element);
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('stays open when the press started inside the panel', () => {
-    // Selecting text or dragging off a button ends with the pointer over the
-    // backdrop; that must not dismiss what the user is reading.
+  it('stays open when the press lands inside the panel', () => {
+    // The backdrop lies beside the panel, not around it: a press inside the
+    // panel (or a drag that ends over the backdrop, whose click lands on
+    // their common parent) never reaches it.
     const { props } = renderDialog();
-    fireEvent.mouseDown(screen.getByRole('dialog'));
+    fireEvent.click(screen.getByRole('dialog'));
+    fireEvent.click(screen.getByText('Top up to carry on.'));
     expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it('is modal to assistive technology', () => {
+    renderDialog();
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
   });
 
   it('shows an error rather than an empty store', () => {

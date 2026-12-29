@@ -1,127 +1,91 @@
 # @sudobility/consumables_pages
 
-React web UI components for the consumable credits system: a credit store,
-purchase/usage history views, a paywall dialog, coupon pages, and a balance
-badge. Styled with Tailwind utility classes (the consuming app provides
-Tailwind) and themed through `@sudobility/design`.
+UI for the consumable-credits system — a credit store, a paywall dialog,
+purchase/usage history, coupon pages and a balance badge — and the RevenueCat
+adapters, for **web and React Native apps alike**: one source, built only from
+`@sudobility/ui/components`, which resolves to `@sudobility/components` on web
+and `@sudobility/components-rn` on React Native. Every color is one of the
+theme's semantic classes, so the pages follow the app's theme and dark mode.
+It replaces `@sudobility/consumables_pages_rn`.
 
-The presentational components (`CreditStorePage`, `PurchaseHistoryPage`,
-`UsageHistoryPage`, `CreditBalanceBadge`, `CreditPaywallDialog`) take all data
-via props. The connected components (`RevenueCatCreditStore`,
-`CreditHistoryPage`, the coupon pages) call `@sudobility/consumables_client`
-hooks/clients at runtime, so the host must initialize that client first.
+Published to **GitHub Packages** (`@sudobility:registry=https://npm.pkg.github.com`).
 
-## Installation
+Peers: `react`, `@sudobility/ui`, `@sudobility/consumables_client`,
+`@sudobility/types`, plus what `@sudobility/ui/components` needs on the
+platform (`@sudobility/components` and `@sudobility/design` on web;
+`@sudobility/components-rn`, `react-native` and `nativewind` on React Native).
+The purchase SDK is an optional peer: `@revenuecat/purchases-js` on web,
+`react-native-purchases` on React Native.
 
-Published to **GitHub Packages**, not the public npm registry. Consumers need
-an `.npmrc` that points the `@sudobility` scope at GitHub Packages (with an auth
-token that has `read:packages`):
+## Setup
 
-```ini
-@sudobility:registry=https://npm.pkg.github.com
-```
-
-```bash
-bun add @sudobility/consumables_pages
-```
-
-Peer dependencies you must also install: `react`, `react-dom`,
-`@sudobility/consumables_client`, `@sudobility/design`, `@sudobility/types`, and
-(for `RevenueCatCreditStore` / the web adapter) `@revenuecat/purchases-js`.
-
-### Tailwind setup
-
-This package emits Tailwind class names but does **not** bundle Tailwind. The
-consuming app must include this package's build output in its Tailwind content
-sources, or the components render unstyled.
-
-```css
-/* Tailwind v4 */
-@import "tailwindcss";
-@source "../node_modules/@sudobility/consumables_pages/dist";
-```
+Add the package to Tailwind's `content` so its classes are generated:
 
 ```js
-// Tailwind v3 (tailwind.config.js)
-content: [
-  "./src/**/*.{js,ts,jsx,tsx}",
-  "./node_modules/@sudobility/consumables_pages/dist/**/*.js",
-],
+// web
+'./node_modules/@sudobility/consumables_pages/dist/**/*.js',
+// React Native (NativeWind)
+'./node_modules/@sudobility/consumables_pages/{src,dist}/**/*.{js,ts,tsx}',
 ```
 
-## Usage
+Initialize `consumables_client` with the platform's RevenueCat adapter:
 
-```tsx
+```ts
+import { initializeConsumables } from '@sudobility/consumables_client';
 import {
-  CreditStorePage,
-  PurchaseHistoryPage,
-  UsageHistoryPage,
-  CreditBalanceBadge,
+  configureConsumablesAdapter,
+  createConsumablesAdapter,
+  setConsumablesUser,
+  clearConsumablesUser,
 } from '@sudobility/consumables_pages';
 
-<CreditStorePage
-  isAuthenticated={true}
-  balance={balance}
-  packages={packages}
-  labels={labels}
-  formatters={formatters}
-  onPurchase={handlePurchase}
-/>
+configureConsumablesAdapter(REVENUECAT_API_KEY);
+initializeConsumables({ apiClient, adapter: createConsumablesAdapter() });
+// on sign-in / sign-out
+await setConsumablesUser(user.uid, user.email);
+await clearConsumablesUser();
 ```
 
-## API
+The neutral functions pick the SDK from `UI_PLATFORM`; the per-SDK ones
+(`…ConsumablesWeb…`, `…ConsumablesRN…`) remain, and `createNativeCreditAdapter`
+takes a host's own store bridge (`RevenueCatNativeStore`) for macOS/Windows.
 
-### Presentational components (data via props)
+## Components
 
-| Component | Description |
-|-----------|-------------|
-| `CreditStorePage` | Balance panel + responsive grid of credit packages with buy buttons |
-| `PurchaseHistoryPage` | Responsive table/cards of purchase records with "load more" pagination |
-| `UsageHistoryPage` | Responsive table/cards of usage records with "load more" pagination |
-| `CreditBalanceBadge` | Inline pill badge showing credit count (for a topbar) |
-| `CreditPaywallDialog` | Modal wrapping `CreditStorePage`, shown when an action is refused for lack of credits |
+| Component | |
+| --- | --- |
+| `CreditStorePage` | Balance panel and a grid of packages (1 / 2 from `sm` / 3 from `lg`) |
+| `CreditPaywallDialog` | `CreditStorePage` in the shared `FormModal`, titled with why it opened |
+| `PurchaseHistoryPage`, `UsageHistoryPage` | Table from `sm`, cards below; "load more" |
+| `CreditBalanceBadge` | Pill with the balance, pressable with `onClick` |
+| `RevenueCatCreditStore` | Store connected to `consumables_client` (balance, catalog, purchase) |
+| `CreditHistoryPage` | Both history feeds, with pagination |
+| `RedeemCreditCouponPage`, `ManageCreditCouponsPage` | Coupon redemption and admin (English copy) |
 
-### Connected components (use `consumables_client` at runtime)
+All user-facing strings of the store and history pages come through `labels`,
+and dates/amounts through `formatters`. The pages do not scroll: on React
+Native put them in a `ScrollView`:
 
-| Component | Description |
-|-----------|-------------|
-| `RevenueCatCreditStore` | Loads the localized catalog + balance and runs purchases through RevenueCat |
-| `CreditHistoryPage` | Combined purchase + usage ledger; owns both history hooks and pagination |
-| `RedeemCreditCouponPage` | Coupon redemption form (copy is hardcoded English) |
-| `ManageCreditCouponsPage` | Coupon management view |
-
-### Web RevenueCat adapter
-
-Implements `consumables_client`'s `ConsumablesAdapter` for the web. Inject via
-`initializeConsumables({ adapter: createConsumablesWebAdapter() })`. Exports:
-`configureConsumablesWebAdapter`, `createConsumablesWebAdapter`,
-`setConsumablesWebUser`, `clearConsumablesWebUser`, `hasConsumablesWebUser`.
-
-### Types
-
-Prop/label/formatter interfaces are exported from the package root (defined in
-`src/types.ts`, plus component-local types for the coupon and history pages).
-All user-facing strings go through `*Labels` props and all numeric/date
-formatting through `*Formatters` props, so nothing user-visible is hardcoded in
-the presentational components.
-
-## Development
-
-```bash
-bun run build        # tsc typecheck gate -> vite lib build (ESM) -> ESM import fixup
-bun run dev          # tsc --watch
-bun run clean        # remove dist/
-bun run typecheck    # tsc --noEmit
-bun run test:unit    # vitest run (jsdom + React Testing Library)
-bun run test:watch   # vitest in watch mode
-bun run lint         # ESLint over src
-bun run lint:fix     # ESLint with --fix
-bun run format       # Prettier write over src
-bun run verify       # typecheck + lint + test:unit + build
+```tsx
+<ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 16 }}>
+  <CreditStorePage {...storeProps} />
+</ScrollView>
 ```
 
-Use **Bun** as the package manager (not npm/yarn/pnpm).
+## Migrating from `@sudobility/consumables_pages_rn`
 
-## License
+- Import from `@sudobility/consumables_pages`; add `@sudobility/ui` and
+  `@sudobility/components-rn`; change the Tailwind `content` path. Nothing
+  needs `react-native-svg` any more.
+- Same component names, props, labels and formatters, except:
+  `ManageCreditCouponsPage` no longer takes `contentContainerStyle` and no
+  longer scrolls (wrap it in the screen's `ScrollView`), and
+  `CreditPaywallDialog`'s `className` now goes on the store inside the
+  dialog, not the panel.
+- The adapter functions keep their names; `configureConsumablesAdapter` and
+  friends are the platform-neutral equivalents.
 
-BUSL-1.1
+## Commands
+
+    bun run test:unit   # vitest (never `bun test`)
+    bun run verify      # typecheck + lint + test:unit + build

@@ -1,15 +1,77 @@
-import { useEffect, useState, type FormEvent } from 'react';
+/**
+ * @fileoverview Coupon redemption (for any signed-in user) and coupon
+ * administration (for a site admin). The API operations are owned by
+ * `@sudobility/consumables_client`'s `ConsumablesApiClient`.
+ *
+ * The forms are not HTML forms: the browser's `required` / `type` / `min` /
+ * `step` checks do not exist on React Native, so the same rules are code
+ * here, and each submit button stays disabled until they hold. Enter in a
+ * field submits, as it did in the web form.
+ */
+import { useEffect, useState } from 'react';
 import type {
   ConsumablesApiClient,
   CreditCoupon,
 } from '@sudobility/consumables_client';
-
 import {
-  FIELD_HEIGHT_CLASS,
-  inputClass,
-  primaryButtonClass,
-  quietButtonClass,
-} from './controls';
+  Alert,
+  Box,
+  Button,
+  Column,
+  Heading,
+  Input,
+  Label,
+  Row,
+  Text,
+  cn,
+  type UiKeyboardEvent,
+} from '@sudobility/ui/components';
+
+/** One height for a field and the button beside it. */
+const FIELD_HEIGHT = 'h-11';
+
+/** `<input type='number' min='1' step='1' required>`: a whole number, 1 or more. */
+export function parseCredits(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) && value >= 1 ? value : null;
+}
+
+const LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/;
+
+/**
+ * `<input type='datetime-local' required>`: a real calendar date and time,
+ * `YYYY-MM-DD HH:MM` (or with a `T`), read in the device's time zone as the
+ * browser reads its field.
+ *
+ * Parsed by hand rather than by `new Date(text)`: what an engine makes of a
+ * space where ISO 8601 has a `T` is its own business.
+ */
+export function parseLocalDateTime(text: string): Date | null {
+  const match = LOCAL_DATE_TIME.exec(text.trim());
+  if (!match) return null;
+  const [year, month, day, hour, minute] = match.slice(1).map(Number);
+  if (hour > 23 || minute > 59) return null;
+  const date = new Date(year, month - 1, day, hour, minute);
+  // A day the month does not have rolls over into the next one.
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  )
+    return null;
+  return date;
+}
+
+/** `<input type='email'>`: the pattern a browser holds an address to. */
+const EMAIL =
+  /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+
+/** Calls `submit` when Enter is pressed in a field. */
+const onEnter = (submit: () => void) => (event: UiKeyboardEvent) => {
+  if (event.key === 'Enter') submit();
+};
 
 export interface RedeemCreditCouponPageProps {
   client: ConsumablesApiClient;
@@ -26,45 +88,52 @@ export function RedeemCreditCouponPage({
   onRedeemed,
 }: RedeemCreditCouponPageProps) {
   const [code, setCode] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
+  const disabled = busy || code.length !== 8;
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit() {
+    if (disabled) return;
     setBusy(true);
     setMessage(null);
     try {
       const result = await client.redeemCreditCoupon(code, entityId);
       setCode('');
       await onRedeemed?.();
-      setMessage(
-        `Added ${result.credits} credits to ${entityName}. New balance: ${result.balance}.`
-      );
+      setMessage({
+        ok: true,
+        text: `Added ${result.credits} credits to ${entityName}. New balance: ${result.balance}.`,
+      });
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Coupon redemption failed.'
-      );
+      setMessage({
+        ok: false,
+        text:
+          error instanceof Error ? error.message : 'Coupon redemption failed.',
+      });
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <main className='mx-auto max-w-4xl space-y-6'>
-      <header>
-        <h1 className='text-2xl font-semibold text-foreground'>
+    <Column spacing='lg' className='mx-auto w-full max-w-4xl'>
+      <Column>
+        <Heading level={1} size='2xl' weight='semibold'>
           Redeem a credit coupon
-        </h1>
-        <p className='mt-1 text-muted-foreground'>
-          Credits are added to {entityName}.
-        </p>
-      </header>
-      <form
-        onSubmit={event => void submit(event)}
-        className='flex flex-col gap-3 rounded-lg border border-border p-5 sm:flex-row'
-      >
-        <input
-          className={`${inputClass()} ${FIELD_HEIGHT_CLASS} min-w-0 flex-1 font-mono uppercase`}
+        </Heading>
+        <Text color='muted' className='mt-1'>
+          {`Credits are added to ${entityName}.`}
+        </Text>
+      </Column>
+      {/* Field over button on a phone, beside it from `sm`. */}
+      <Box className='flex flex-col gap-3 rounded-lg border border-border p-5 sm:flex-row'>
+        <Input
+          aria-label='8-character code'
+          placeholder='8-character code'
+          maxLength={8}
           value={code}
           onChange={event =>
             setCode(
@@ -74,21 +143,25 @@ export function RedeemCreditCouponPage({
                 .slice(0, 8)
             )
           }
-          placeholder='8-character code'
-          minLength={8}
-          maxLength={8}
-          pattern='[A-Z0-9]{8}'
-          required
+          onKeyDown={onEnter(() => void submit())}
+          className={cn(FIELD_HEIGHT, 'min-w-0 flex-1 font-mono uppercase')}
         />
-        <button
-          className={`${primaryButtonClass()} ${FIELD_HEIGHT_CLASS} shrink-0`}
-          disabled={busy || code.length !== 8}
+        <Button
+          variant='primary'
+          disabled={disabled}
+          onClick={() => void submit()}
+          className={cn(FIELD_HEIGHT, 'shrink-0')}
         >
           {busy ? 'Redeeming…' : 'Redeem'}
-        </button>
-      </form>
-      {message && <p role='status'>{message}</p>}
-    </main>
+        </Button>
+      </Box>
+      {message && (
+        <Alert
+          variant={message.ok ? 'success' : 'error'}
+          description={message.text}
+        />
+      )}
+    </Column>
   );
 }
 
@@ -97,7 +170,12 @@ export interface ManageCreditCouponsPageProps {
   isAdmin: boolean;
 }
 
-/** Shared site-admin coupon creation, listing, detail, and redemption history. */
+/**
+ * Shared site-admin coupon creation, listing, detail, and redemption history.
+ *
+ * It does not scroll: place it in the app's scrolling screen (on React
+ * Native, a `ScrollView` with the safe-area insets).
+ */
 export function ManageCreditCouponsPage({
   client,
   isAdmin,
@@ -109,6 +187,13 @@ export function ManageCreditCouponsPage({
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const amount = parseCredits(credits);
+  const expiry = parseLocalDateTime(expiresAt);
+  const targetEmail = email.trim();
+  const emailValid = targetEmail === '' || EMAIL.test(targetEmail);
+  const createDisabled =
+    busy || amount === null || expiry === null || !emailValid;
 
   async function reload() {
     setCoupons(await client.listCreditCoupons());
@@ -132,15 +217,16 @@ export function ManageCreditCouponsPage({
     };
   }, [isAdmin, client]);
 
-  async function create(event: FormEvent) {
-    event.preventDefault();
+  async function create() {
+    // An invalid form does not submit.
+    if (busy || amount === null || expiry === null || !emailValid) return;
     setBusy(true);
     setError(null);
     try {
       const coupon = await client.createCreditCoupon({
-        credits: Number(credits),
-        expires_at: new Date(expiresAt).toISOString(),
-        email: email.trim() || null,
+        credits: amount,
+        expires_at: expiry.toISOString(),
+        email: targetEmail || null,
       });
       setSelectedCode(coupon.code);
       setCredits('');
@@ -158,110 +244,124 @@ export function ManageCreditCouponsPage({
 
   if (!isAdmin) return null;
   const selected = coupons.find(coupon => coupon.code === selectedCode);
+  const submitOnEnter = onEnter(() => void create());
+
   return (
-    <main className='mx-auto max-w-4xl space-y-6'>
-      <header>
-        <h1 className='text-2xl font-semibold text-foreground'>
+    <Column spacing='lg' className='mx-auto w-full max-w-4xl'>
+      <Column>
+        <Heading level={1} size='2xl' weight='semibold'>
           Manage Coupons
-        </h1>
-        <p className='mt-1 text-muted-foreground'>
+        </Heading>
+        <Text color='muted' className='mt-1'>
           Create credit coupons and review redemption history.
-        </p>
-      </header>
-      {error && (
-        <p role='alert' className='text-sm text-destructive'>
-          {error}
-        </p>
-      )}
-      <section className='rounded-lg border border-border p-5'>
-        <h2 className='text-lg font-semibold'>Create a coupon</h2>
-        <form
-          onSubmit={event => void create(event)}
-          className='mt-3 grid gap-3 sm:grid-cols-2'
-        >
-          <label className='text-sm text-foreground'>
-            Credits
-            <input
-              className={`${inputClass()} ${FIELD_HEIGHT_CLASS} mt-1`}
-              type='number'
-              min='1'
-              step='1'
-              required
-              value={credits}
-              onChange={event => setCredits(event.target.value)}
-            />
-          </label>
-          <label className='text-sm text-foreground'>
-            Expires at
-            <input
-              className={`${inputClass()} ${FIELD_HEIGHT_CLASS} mt-1`}
-              type='datetime-local'
-              required
-              value={expiresAt}
-              onChange={event => setExpiresAt(event.target.value)}
-            />
-          </label>
-          <label className='text-sm text-foreground sm:col-span-2'>
-            Restrict to user email (optional)
-            <input
-              className={`${inputClass()} ${FIELD_HEIGHT_CLASS} mt-1`}
-              type='email'
+        </Text>
+      </Column>
+      {error && <Alert variant='error' description={error} />}
+      <Box className='rounded-lg border border-border p-5'>
+        <Heading level={2} size='lg' weight='semibold'>
+          Create a coupon
+        </Heading>
+        <Column spacing='sm' className='mt-3'>
+          {/* The first two fields share a row from `sm`. */}
+          <Box className='flex flex-col gap-3 sm:flex-row'>
+            <Column className='sm:flex-1'>
+              <Label>Credits</Label>
+              <Input
+                aria-label='Credits'
+                placeholder='1'
+                value={credits}
+                onChange={event => setCredits(event.target.value)}
+                onKeyDown={submitOnEnter}
+                className={cn(FIELD_HEIGHT, 'mt-1')}
+              />
+            </Column>
+            <Column className='sm:flex-1'>
+              <Label>Expires at</Label>
+              <Input
+                aria-label='Expires at'
+                placeholder='YYYY-MM-DD HH:MM'
+                value={expiresAt}
+                onChange={event => setExpiresAt(event.target.value)}
+                onKeyDown={submitOnEnter}
+                className={cn(FIELD_HEIGHT, 'mt-1')}
+              />
+            </Column>
+          </Box>
+          <Column>
+            <Label>Restrict to user email (optional)</Label>
+            <Input
+              aria-label='Restrict to user email (optional)'
               value={email}
               onChange={event => setEmail(event.target.value)}
+              onKeyDown={submitOnEnter}
+              className={cn(FIELD_HEIGHT, 'mt-1')}
             />
-          </label>
-          <button
-            className={`${primaryButtonClass()} ${FIELD_HEIGHT_CLASS} sm:col-span-2 sm:justify-self-start`}
-            disabled={busy}
-          >
-            {busy ? 'Creating…' : 'Create 8-character coupon'}
-          </button>
-        </form>
-      </section>
-      <section className='rounded-lg border border-border p-5'>
-        <h2 className='text-lg font-semibold'>Coupons</h2>
-        {coupons.length ? (
-          <ul className='mt-3 divide-y divide-border'>
-            {coupons.map(coupon => (
-              <li key={coupon.code}>
-                <button
-                  type='button'
-                  className='flex w-full items-center justify-between gap-3 py-3 text-left hover:text-primary'
-                  onClick={() => setSelectedCode(coupon.code)}
-                >
-                  <span className='font-mono font-medium'>{coupon.code}</span>
-                  <span className='text-sm text-muted-foreground'>
-                    {coupon.credits} credits ·{' '}
-                    {new Date(coupon.createdAt).toLocaleString()}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className='mt-3 text-sm text-muted-foreground'>
-            No coupons created yet.
-          </p>
-        )}
-      </section>
-      {selected && (
-        <section className='rounded-lg border border-border p-5'>
-          <div className='flex items-start justify-between gap-3'>
-            <div>
-              <h2 className='font-mono text-xl font-semibold'>
-                {selected.code}
-              </h2>
-              <p className='text-sm text-muted-foreground'>Coupon details</p>
-            </div>
-            <button
-              type='button'
-              className={quietButtonClass()}
-              onClick={() => setSelectedCode(null)}
+          </Column>
+          <Row>
+            <Button
+              variant='primary'
+              disabled={createDisabled}
+              onClick={() => void create()}
+              className={FIELD_HEIGHT}
             >
+              {busy ? 'Creating…' : 'Create 8-character coupon'}
+            </Button>
+          </Row>
+        </Column>
+      </Box>
+      <Box className='rounded-lg border border-border p-5'>
+        <Heading level={2} size='lg' weight='semibold'>
+          Coupons
+        </Heading>
+        {coupons.length ? (
+          <Column className='mt-3'>
+            {coupons.map((coupon, index) => (
+              <Button
+                key={coupon.code}
+                variant='ghost'
+                onClick={() => setSelectedCode(coupon.code)}
+                className={cn(
+                  'h-auto w-full justify-between gap-3 rounded-none px-0 py-3',
+                  index > 0 && 'border-t border-border'
+                )}
+              >
+                <Text weight='medium' className='font-mono'>
+                  {coupon.code}
+                </Text>
+                <Text size='sm' color='muted'>
+                  {`${coupon.credits} credits · ${new Date(coupon.createdAt).toLocaleString()}`}
+                </Text>
+              </Button>
+            ))}
+          </Column>
+        ) : (
+          <Text size='sm' color='muted' className='mt-3'>
+            No coupons created yet.
+          </Text>
+        )}
+      </Box>
+      {selected && (
+        <Box className='rounded-lg border border-border p-5'>
+          <Row justify='between' align='start' spacing='sm'>
+            <Column className='flex-1'>
+              <Heading
+                level={2}
+                size='xl'
+                weight='semibold'
+                className='font-mono'
+              >
+                {selected.code}
+              </Heading>
+              <Text size='sm' color='muted'>
+                Coupon details
+              </Text>
+            </Column>
+            <Button variant='ghost' onClick={() => setSelectedCode(null)}>
               Back to coupons
-            </button>
-          </div>
-          <dl className='mt-4 grid gap-3 sm:grid-cols-2'>
+            </Button>
+          </Row>
+          {/* Two to a row from `sm`. */}
+          <Row wrap spacing='none' className='mt-4 -m-1.5'>
             <Detail label='Credits' value={String(selected.credits)} />
             <Detail
               label='Created'
@@ -272,40 +372,51 @@ export function ManageCreditCouponsPage({
               value={new Date(selected.expiresAt).toLocaleString()}
             />
             <Detail label='Target email' value={selected.email || 'Any user'} />
-          </dl>
-          <h3 className='mt-6 text-lg font-semibold'>Redemption history</h3>
+          </Row>
+          <Heading level={3} size='lg' weight='semibold' className='mt-6'>
+            Redemption history
+          </Heading>
           {selected.history.length ? (
-            <ul className='mt-2 divide-y divide-border'>
+            <Column className='mt-2'>
               {selected.history.map((item, index) => (
-                <li
+                <Row
                   key={`${item.entityId ?? 'scope'}-${item.redeemedAt}-${index}`}
-                  className='flex flex-wrap justify-between gap-2 py-2 text-sm'
+                  wrap
+                  justify='between'
+                  spacing='sm'
+                  className={cn('py-2', index > 0 && 'border-t border-border')}
                 >
-                  <span>
-                    {item.entityId ? `Workspace ${item.entityId}` : ''}
-                    {item.userId ? ` · ${item.userId}` : ''} · {item.credits}{' '}
-                    credits
-                  </span>
-                  <time>{new Date(item.redeemedAt).toLocaleString()}</time>
-                </li>
+                  <Text size='sm'>
+                    {[
+                      item.entityId ? `Workspace ${item.entityId}` : '',
+                      item.userId ? ` · ${item.userId}` : '',
+                      ` · ${item.credits} credits`,
+                    ].join('')}
+                  </Text>
+                  <Text size='sm'>
+                    {new Date(item.redeemedAt).toLocaleString()}
+                  </Text>
+                </Row>
               ))}
-            </ul>
+            </Column>
           ) : (
-            <p className='mt-2 text-sm text-muted-foreground'>
+            <Text size='sm' color='muted' className='mt-2'>
               No redemptions yet.
-            </p>
+            </Text>
           )}
-        </section>
+        </Box>
       )}
-    </main>
+    </Column>
   );
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <dt className='text-sm text-muted-foreground'>{label}</dt>
-      <dd>{value}</dd>
-    </div>
+    <Column className='w-full p-1.5 sm:w-1/2'>
+      <Text size='sm' color='muted'>
+        {label}
+      </Text>
+      <Text>{value}</Text>
+    </Column>
   );
 }

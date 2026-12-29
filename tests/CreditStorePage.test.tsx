@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-import { CreditStorePage } from '../CreditStorePage';
-import type { CreditStorePageProps } from '../types';
+import { CreditStorePage } from '../src/CreditStorePage';
+import type { CreditStorePageProps } from '../src/types';
 
 const defaultLabels: CreditStorePageProps['labels'] = {
   title: 'Credit Store',

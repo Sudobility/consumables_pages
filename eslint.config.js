@@ -1,27 +1,45 @@
-import js from "@eslint/js";
-import globals from "globals";
-import reactHooks from "eslint-plugin-react-hooks";
-import reactRefresh from "eslint-plugin-react-refresh";
-import tseslint from "typescript-eslint";
-import { defineConfig, globalIgnores } from "eslint/config";
+import typescriptEslint from "@typescript-eslint/eslint-plugin";
+import typescriptParser from "@typescript-eslint/parser";
 
-export default defineConfig([
-  globalIgnores(["dist"]),
+export default [
+  {
+    ignores: [
+      "node_modules/**",
+      "dist/**",
+      "dist-cjs/**",
+      "coverage/**",
+      "**/*.test.ts",
+      "**/*.test.tsx",
+      "**/*.spec.ts",
+      "**/*.spec.tsx",
+      "eslint.config.js",
+      "vite.config.ts",
+      "vitest.config.ts",
+      "scripts/**",
+      "tests/**",
+    ],
+  },
   {
     files: ["**/*.{ts,tsx}"],
-    extends: [
-      js.configs.recommended,
-      tseslint.configs.recommended,
-      reactHooks.configs.flat.recommended,
-      reactRefresh.configs.vite,
-    ],
     languageOptions: {
-      ecmaVersion: 2020,
-      globals: globals.browser,
+      parser: typescriptParser,
+      parserOptions: {
+        ecmaVersion: "latest",
+        sourceType: "module",
+        project: "./tsconfig.json",
+        ecmaFeatures: {
+          jsx: true,
+        },
+      },
+      // No window / document / navigator: the source runs on React Native
+      // too. Platform services come from @sudobility/ui/components.
+      globals: {
+        console: "readonly",
+      },
     },
-  },
-
-  {
+    plugins: {
+      "@typescript-eslint": typescriptEslint,
+    },
     rules: {
       'react-hooks/refs': 'off',
       'react-hooks/use-memo': 'off',
@@ -39,6 +57,48 @@ export default defineConfig([
       'react-hooks/preserve-manual-memoization': 'off',
       'preserve-caught-error': 'off',
       'no-useless-assignment': 'off',
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
+      ],
+      "@typescript-eslint/no-explicit-any": "off",
+      "@typescript-eslint/explicit-function-return-type": "off",
+      "@typescript-eslint/explicit-module-boundary-types": "off",
+      "no-console": "off",
+      "prefer-const": "error",
+      "no-var": "error",
+      // One source for web and React Native (CLAUDE.md): only the platform
+      // neutral @sudobility/ui, never a platform package or a DOM element.
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            "react-dom",
+            "react-native",
+            "@sudobility/components",
+            "@sudobility/components-rn",
+          ].map((name) => ({
+            name,
+            message: "Import from @sudobility/ui/components (one source for web and React Native).",
+          })),
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXOpeningElement > JSXIdentifier[name=/^[a-z]/]",
+          message: "No DOM elements: use the components of @sudobility/ui/components.",
+        },
+      ],
+      "no-restricted-globals": [
+        "error",
+        ...["window", "document", "navigator", "location", "localStorage"].map(
+          (name) => ({
+            name,
+            message: "Browser only: use the platform services of @sudobility/ui/components.",
+          })
+        ),
+      ],
     },
   },
-]);
+];

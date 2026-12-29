@@ -1,16 +1,11 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "ignoreDeprecations": "6.0",
     "noEmit": false,
-    "allowImportingTsExtensions": false,
-    "rootDir": "./src"
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "declarationMap": true,
+    "sourceMap": true
   },
-  "exclude": [
-    "node_modules",
-    "dist",
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "src/__tests__/**/*"
-  ]
+  "include": ["src"]
 }

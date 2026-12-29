@@ -4,14 +4,27 @@
  * all data and callbacks are passed via props.
  */
 
-import { colors, ui } from '@sudobility/design';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  Column,
+  Heading,
+  Row,
+  Text,
+} from '@sudobility/ui/components';
 import { LoadingSpinner } from './LoadingSpinner';
-import { primaryButtonClass, primaryButtonFullWidthClass } from './controls';
 import type { CreditStorePageProps } from './types';
 
 /**
  * Renders a credit store with balance display, purchase packages grid,
  * loading/error states, and a login prompt for unauthenticated users.
+ *
+ * The grid is one package to a row on a phone, two from `sm` and three from
+ * `lg`: a wrapping row of fractional cells, because React Native has no CSS
+ * grid (NativeWind reads the `sm:`/`lg:` widths from the window).
+ *
  * @param props - See {@link CreditStorePageProps} for full prop documentation.
  */
 export function CreditStorePage({
@@ -27,62 +40,55 @@ export function CreditStorePage({
   formatters,
   className,
 }: CreditStorePageProps) {
+  const purchaseDisabled = isPurchasing || !isAuthenticated;
+
   return (
-    <div className={className}>
+    <Column className={className}>
       {/*
         Omitted when the title is empty, so a host that has already given the
         store a heading of its own -- CreditPaywallDialog, whose heading says
-        why it opened -- does not print a second one. An empty <h1> would
-        still take its margin.
+        why it opened -- does not print a second one.
       */}
       {labels.title !== '' && (
-        <h1 className='text-2xl font-bold mb-6 text-foreground'>
+        <Heading level={1} size='2xl' weight='bold' className='mb-6'>
           {labels.title}
-        </h1>
+        </Heading>
       )}
 
       {/* Balance display */}
       {isAuthenticated && balance !== null && (
-        <div
-          className={`mb-8 p-4 rounded-lg border ${colors.component.alert.info.base} ${colors.component.alert.info.dark}`}
-        >
-          <p
-            className={`text-sm font-medium ${colors.component.alert.info.icon}`}
-          >
+        <Box className='mb-8 rounded-lg border border-info/30 bg-info/10 p-4'>
+          <Text size='sm' weight='medium' className='text-info'>
             {labels.currentBalanceLabel}
-          </p>
-          <p className='text-3xl font-bold'>
+          </Text>
+          <Text size='3xl' weight='bold' className='text-info'>
             {formatters.formatCredits(balance)}
-          </p>
-        </div>
+          </Text>
+        </Box>
       )}
 
       {/* Error */}
       {error && (
-        <div
-          className={`mb-6 p-4 rounded-lg border ${colors.component.alert.error.base} ${colors.component.alert.error.dark}`}
-          role='alert'
-        >
-          <p className='text-sm font-medium'>{labels.errorTitle}</p>
-          <p className={`text-sm ${colors.component.alert.error.icon}`}>
-            {error}
-          </p>
-        </div>
+        <Alert
+          variant='error'
+          title={labels.errorTitle}
+          description={error}
+          className='mb-6'
+        />
       )}
 
       {/* Login prompt */}
       {!isAuthenticated && (
-        <div
-          className={`mb-6 p-4 rounded-lg border ${colors.component.alert.warning.base} ${colors.component.alert.warning.dark}`}
-        >
-          <p className='text-sm'>{labels.loginRequired}</p>
-          <button
-            onClick={onLoginClick}
-            className={`mt-2 ${primaryButtonClass()}`}
-          >
-            {labels.loginButton ?? 'Log in'}
-          </button>
-        </div>
+        <Box className='mb-6 rounded-lg border border-warning/30 bg-warning/10 p-4'>
+          <Text size='sm' color='warning'>
+            {labels.loginRequired}
+          </Text>
+          <Row className='mt-2'>
+            <Button variant='primary' onClick={() => onLoginClick()}>
+              {labels.loginButton ?? 'Log in'}
+            </Button>
+          </Row>
+        </Box>
       )}
 
       {/* Loading */}
@@ -90,52 +96,65 @@ export function CreditStorePage({
 
       {/* No products */}
       {!isLoading && packages.length === 0 && (
-        <p className={`${ui.text.muted} text-center py-8`}>
+        <Text color='muted' align='center' className='py-8'>
           {labels.noProducts}
-        </p>
+        </Text>
       )}
 
       {/* Credit packages grid */}
       {!isLoading && packages.length > 0 && (
-        <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'>
+        <Row wrap spacing='none' align='stretch' className='-m-2'>
           {packages.map(pkg => (
-            <div
-              key={pkg.packageId}
-              className={`p-6 rounded-xl border shadow-sm hover:shadow-md transition-shadow ${colors.component.card.default.base} ${colors.component.card.default.dark}`}
-            >
-              <div className='text-center'>
-                <p className='text-3xl font-bold text-foreground'>
-                  {formatters.formatCredits(pkg.credits)}
-                </p>
-                {pkg.description && (
-                  <p className='text-sm text-muted-foreground mt-1'>
-                    {pkg.description}
-                  </p>
-                )}
-                {formatters.getPackageDescription && (
-                  <p className='text-sm text-muted-foreground mt-1'>
-                    {formatters.getPackageDescription(pkg.packageId)}
-                  </p>
-                )}
-                <p
-                  className={`text-xl font-semibold mt-3 ${colors.component.alert.info.icon}`}
-                >
-                  {pkg.priceString}
-                </p>
-                <button
-                  onClick={() => onPurchase(pkg.packageId)}
-                  disabled={isPurchasing || !isAuthenticated}
-                  className={`mt-4 ${primaryButtonFullWidthClass()}`}
-                >
-                  {isPurchasing
-                    ? labels.purchasingButton
-                    : labels.purchaseButton}
-                </button>
-              </div>
-            </div>
+            <Box key={pkg.packageId} className='w-full p-2 sm:w-1/2 lg:w-1/3'>
+              <Card variant='bordered' padding='lg' className='shadow-sm'>
+                <Column align='center'>
+                  <Text size='3xl' weight='bold' align='center'>
+                    {formatters.formatCredits(pkg.credits)}
+                  </Text>
+                  {pkg.description && (
+                    <Text
+                      size='sm'
+                      color='muted'
+                      align='center'
+                      className='mt-1'
+                    >
+                      {pkg.description}
+                    </Text>
+                  )}
+                  {formatters.getPackageDescription && (
+                    <Text
+                      size='sm'
+                      color='muted'
+                      align='center'
+                      className='mt-1'
+                    >
+                      {formatters.getPackageDescription(pkg.packageId)}
+                    </Text>
+                  )}
+                  <Text
+                    size='xl'
+                    weight='semibold'
+                    align='center'
+                    className='mt-3 text-info'
+                  >
+                    {pkg.priceString}
+                  </Text>
+                  <Button
+                    variant='primary'
+                    disabled={purchaseDisabled}
+                    onClick={() => void onPurchase(pkg.packageId)}
+                    className='mt-4 w-full'
+                  >
+                    {isPurchasing
+                      ? labels.purchasingButton
+                      : labels.purchaseButton}
+                  </Button>
+                </Column>
+              </Card>
+            </Box>
           ))}
-        </div>
+        </Row>
       )}
-    </div>
+    </Column>
   );
 }

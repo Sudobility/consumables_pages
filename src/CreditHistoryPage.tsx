@@ -10,7 +10,7 @@ import type {
 } from './types';
 import { PurchaseHistoryPage } from './PurchaseHistoryPage';
 import { UsageHistoryPage } from './UsageHistoryPage';
-import { primaryButtonClass } from './controls';
+import { Button, Column, Row } from '@sudobility/ui/components';
 
 export interface CreditHistoryPageProps {
   purchaseLabels: PurchaseHistoryPageLabels;
@@ -40,17 +40,13 @@ export function CreditHistoryPage({
   const isLoading = purchases.isLoading || usages.isLoading;
 
   return (
-    <div className={className ?? 'space-y-8'}>
+    <Column spacing='xl' className={className}>
       {onPurchaseCredits && (
-        <div className='flex justify-end'>
-          <button
-            type='button'
-            className={primaryButtonClass()}
-            onClick={onPurchaseCredits}
-          >
+        <Row justify='end'>
+          <Button variant='primary' onClick={() => onPurchaseCredits()}>
             {purchaseButtonLabel ?? 'Purchase credits'}
-          </button>
-        </div>
+          </Button>
+        </Row>
       )}
       <PurchaseHistoryPage
         purchases={purchases.purchases}
@@ -70,6 +66,6 @@ export function CreditHistoryPage({
         labels={usageLabels}
         formatters={usageFormatters}
       />
-    </div>
+    </Column>
   );
 }

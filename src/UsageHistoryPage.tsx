@@ -1,17 +1,26 @@
 /**
- * @fileoverview Usage history page component with responsive table (desktop)
- * and card (mobile) layouts. Supports load-more pagination.
+ * @fileoverview Usage history page component with responsive table (wide
+ * windows) and card (narrow windows) layouts. Supports load-more pagination.
  */
 
-import { colors, ui } from '@sudobility/design';
-import { quietButtonClass } from './controls';
-import { LoadingSpinner } from './LoadingSpinner';
+import type { ConsumableUsageRecord } from '@sudobility/types';
+import { Text } from '@sudobility/ui/components';
+import { HistoryLayout, type HistoryColumn } from './HistoryLayout';
 import type { UsageHistoryPageProps } from './types';
+
+/** Whichever the product sets: a file-based product fills `filename`; one
+ * that spends credits on something else fills `reference`. */
+const describe = (usage: ConsumableUsageRecord) =>
+  usage.reference || usage.filename || '-';
+
+/** Absent means one, never zero: rows written before variable amounts
+ * existed spent exactly one credit. */
+const spent = (usage: ConsumableUsageRecord) => usage.credits ?? 1;
 
 /**
  * Renders a paginated list of usage records.
- * Desktop: table with date, description and (optionally) credits columns.
- * Mobile: compact card layout.
+ * Wide windows (`sm` and up): table with date, description and (optionally)
+ * credits columns. Narrow windows: compact cards.
  * @param props - See {@link UsageHistoryPageProps} for full prop documentation.
  */
 export function UsageHistoryPage({
@@ -25,124 +34,67 @@ export function UsageHistoryPage({
   className,
   emptyStateComponent,
 }: UsageHistoryPageProps) {
-  // Whichever the product sets. A file-based product fills `filename`; one that
-  // spends credits on something else fills `reference`.
-  const describe = (usage: (typeof usages)[number]) =>
-    usage.reference || usage.filename || '-';
-  // Absent means one, never zero: rows written before variable amounts existed
-  // spent exactly one credit.
-  const spent = (usage: (typeof usages)[number]) => usage.credits ?? 1;
-  const showCredits = labels.columnCredits !== undefined;
+  const columns: HistoryColumn<ConsumableUsageRecord>[] = [
+    {
+      key: 'date',
+      label: labels.columnDate,
+      render: usage => (
+        <Text size='sm'>{formatters.formatDate(usage.created_at)}</Text>
+      ),
+    },
+    {
+      key: 'description',
+      label: labels.columnFilename,
+      render: usage => (
+        <Text size='sm' color='muted'>
+          {describe(usage)}
+        </Text>
+      ),
+    },
+  ];
+  // Opt-in: a product that spends exactly one credit per use gains no column.
+  if (labels.columnCredits !== undefined) {
+    columns.push({
+      key: 'credits',
+      label: labels.columnCredits,
+      align: 'right',
+      render: usage => (
+        <Text size='sm' align='right' className='tabular-nums'>
+          {spent(usage)}
+        </Text>
+      ),
+    });
+  }
 
   return (
-    <div className={className}>
-      <h1 className='text-2xl font-bold mb-6 text-foreground'>
-        {labels.title}
-      </h1>
-
-      {error && (
-        <div
-          className={`mb-4 p-3 rounded-lg border ${colors.component.alert.error.base} ${colors.component.alert.error.dark}`}
-          role='alert'
-        >
-          <p className={`text-sm ${colors.component.alert.error.icon}`}>
-            {error}
-          </p>
-        </div>
-      )}
-
-      {isLoading && <LoadingSpinner />}
-
-      {!isLoading && usages.length === 0 && (
+    <HistoryLayout
+      title={labels.title}
+      rows={usages}
+      rowKey={usage => String(usage.id)}
+      columns={columns}
+      isLoading={isLoading}
+      error={error}
+      noRecords={labels.noRecords}
+      emptyStateComponent={emptyStateComponent}
+      loadMore={labels.loadMore}
+      onLoadMore={onLoadMore}
+      hasMore={hasMore}
+      className={className}
+      card={usage => (
         <>
-          {emptyStateComponent ?? (
-            <p className={`${ui.text.muted} text-center py-8`}>
-              {labels.noRecords}
-            </p>
+          <Text size='sm' color='muted'>
+            {formatters.formatDate(usage.created_at)}
+          </Text>
+          <Text size='sm' weight='medium'>
+            {describe(usage)}
+          </Text>
+          {labels.columnCredits !== undefined && (
+            <Text size='sm' color='muted'>
+              {`${labels.columnCredits}: ${spent(usage)}`}
+            </Text>
           )}
         </>
       )}
-
-      {!isLoading && usages.length > 0 && (
-        <>
-          {/* Desktop table */}
-          <div className='hidden sm:block overflow-x-auto'>
-            <table className='w-full text-sm' aria-label={labels.title}>
-              <thead>
-                <tr className={`border-b ${ui.border.default}`}>
-                  <th
-                    className={`text-left py-3 px-4 font-medium ${ui.text.muted}`}
-                  >
-                    {labels.columnDate}
-                  </th>
-                  <th
-                    className={`text-left py-3 px-4 font-medium ${ui.text.muted}`}
-                  >
-                    {labels.columnFilename}
-                  </th>
-                  {showCredits && (
-                    <th
-                      className={`text-right py-3 px-4 font-medium ${ui.text.muted}`}
-                    >
-                      {labels.columnCredits}
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {usages.map(usage => (
-                  <tr
-                    key={usage.id}
-                    className={`border-b ${ui.border.subtle} hover:bg-accent`}
-                  >
-                    <td className='py-3 px-4 text-foreground'>
-                      {formatters.formatDate(usage.created_at)}
-                    </td>
-                    <td className='py-3 px-4 text-muted-foreground'>
-                      {describe(usage)}
-                    </td>
-                    {showCredits && (
-                      <td className='py-3 px-4 text-right text-foreground tabular-nums'>
-                        {spent(usage)}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile cards */}
-          <div className='sm:hidden space-y-3'>
-            {usages.map(usage => (
-              <div
-                key={usage.id}
-                className={`p-4 rounded-lg border ${colors.component.card.default.base} ${colors.component.card.default.dark}`}
-              >
-                <p className='text-sm text-muted-foreground'>
-                  {formatters.formatDate(usage.created_at)}
-                </p>
-                <p className='text-sm text-foreground font-medium'>
-                  {describe(usage)}
-                </p>
-                {showCredits && (
-                  <p className='text-sm text-muted-foreground'>
-                    {labels.columnCredits}: {spent(usage)}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-
-          {hasMore && onLoadMore && (
-            <div className='mt-4 text-center'>
-              <button onClick={onLoadMore} className={quietButtonClass()}>
-                {labels.loadMore}
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    </div>
+    />
   );
 }
