@@ -26,9 +26,7 @@ import type {
   CreditPackage,
   ProductMetadata,
 } from '@sudobility/consumables_client';
-
-/** CommonJS `require`, which Metro provides; see `getRNPurchases`. */
-declare const require: (id: string) => unknown;
+import { requireRNPurchases } from './purchases-sdk';
 
 let apiKey: string | null = null;
 /** The user the SDK is logged in as. */
@@ -57,7 +55,7 @@ export function configureConsumablesRNAdapter(revenueCatApiKey: string): void {
 function getRNPurchases(): any {
   let sdk: any;
   try {
-    sdk = require('react-native-purchases') as any;
+    sdk = requireRNPurchases() as any;
   } catch {
     throw new Error('react-native-purchases is not installed');
   }

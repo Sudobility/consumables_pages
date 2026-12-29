@@ -6,7 +6,8 @@
  * a key.
  *
  * `react-native-purchases` is an optional peer that this package does not
- * install, and the adapter loads it with a bare `require`. So the module
+ * install, and the adapter loads it with a bare `require` (in
+ * purchases-sdk.native.ts). So the module
  * loader is intercepted here and answers with a stand-in shaped like the real
  * module: the SDK on `default`, enums beside it.
  */
@@ -114,6 +115,7 @@ afterEach(() => {
   installed = undefined;
   vi.restoreAllMocks();
   vi.doUnmock('@sudobility/ui');
+  vi.doUnmock('../src/adapters/purchases-sdk');
 });
 
 /** A fresh adapter module: its key, user and SDK state are module-level. */
@@ -121,6 +123,12 @@ async function loadAdapter(os = 'ios') {
   vi.resetModules();
   // The platform comes from @sudobility/ui, as Metro resolves it.
   vi.doMock('@sudobility/ui', () => ({ UI_PLATFORM: os }));
+  // Metro picks the .native loader; vitest resolves the web one, so point it
+  // at the native file, whose bare `require` the loader hook above answers.
+  vi.doMock(
+    '../src/adapters/purchases-sdk',
+    () => import('../src/adapters/purchases-sdk.native')
+  );
   return import('../src/adapters/revenuecat-rn');
 }
 
