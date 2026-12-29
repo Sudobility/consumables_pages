@@ -44,6 +44,21 @@ const purchases = [
 ];
 
 describe('PurchaseHistoryPage', () => {
+  it('names the wide layout table by the page title', () => {
+    render(
+      <PurchaseHistoryPage
+        purchases={purchases}
+        isLoading={false}
+        error={null}
+        labels={defaultLabels}
+        formatters={defaultFormatters}
+      />
+    );
+    expect(
+      screen.getByRole('table', { name: 'Purchase History' })
+    ).toBeInTheDocument();
+  });
+
   it('should show title', () => {
     render(
       <PurchaseHistoryPage

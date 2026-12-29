@@ -5,7 +5,11 @@ import { CreditBalanceBadge } from '../src/CreditBalanceBadge';
 describe('CreditBalanceBadge', () => {
   it('should show loading state', () => {
     render(<CreditBalanceBadge balance={null} isLoading={true} />);
-    expect(screen.getByText('...')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('...');
+    expect(screen.getByRole('status')).toHaveAttribute(
+      'aria-label',
+      'Loading balance'
+    );
   });
 
   it('should return null when balance is null and not loading', () => {
@@ -30,7 +34,7 @@ describe('CreditBalanceBadge', () => {
     render(
       <CreditBalanceBadge balance={5} isLoading={false} onClick={onClick} />
     );
-    const button = screen.getByRole('button');
+    const button = screen.getByRole('button', { name: 'Credit balance: 5' });
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
   });

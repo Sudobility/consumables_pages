@@ -54,6 +54,14 @@ describe('RedeemCreditCouponPage', () => {
       />
     );
 
+  it('takes the code without capitalizing, correcting or autofilling it', () => {
+    renderRedeem();
+    const code = field('8-character code');
+    expect(code).toHaveAttribute('autocapitalize', 'characters');
+    expect(code).toHaveAttribute('autocorrect', 'off');
+    expect(code).toHaveAttribute('autocomplete', 'off');
+  });
+
   it('says what it is and where the credits go', () => {
     renderRedeem();
     expect(headings()).toEqual(['Redeem a credit coupon']);
@@ -229,6 +237,16 @@ describe('ManageCreditCouponsPage', () => {
     const { container } = await renderManage(client, false);
     expect(container.innerHTML).toBe('');
     expect(client.listCreditCoupons).not.toHaveBeenCalled();
+  });
+
+  it('gives each field its input type (keyboard and autofill on RN)', async () => {
+    await renderManage(mockClient());
+    expect(field('Credits')).toHaveAttribute('type', 'number');
+    expect(field('Expires at')).toHaveAttribute('type', 'datetime-local');
+    expect(field('Restrict to user email (optional)')).toHaveAttribute(
+      'type',
+      'email'
+    );
   });
 
   it('prints its sections and copy', async () => {

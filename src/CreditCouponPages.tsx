@@ -134,6 +134,10 @@ export function RedeemCreditCouponPage({
           aria-label='8-character code'
           placeholder='8-character code'
           maxLength={8}
+          autoCapitalize='characters'
+          autoCorrect='off'
+          autoComplete='off'
+          enterKeyHint='go'
           value={code}
           onChange={event =>
             setCode(
@@ -268,6 +272,8 @@ export function ManageCreditCouponsPage({
               <Label>Credits</Label>
               <Input
                 aria-label='Credits'
+                type='number'
+                enterKeyHint='go'
                 placeholder='1'
                 value={credits}
                 onChange={event => setCredits(event.target.value)}
@@ -279,6 +285,8 @@ export function ManageCreditCouponsPage({
               <Label>Expires at</Label>
               <Input
                 aria-label='Expires at'
+                type='datetime-local'
+                enterKeyHint='go'
                 placeholder='YYYY-MM-DD HH:MM'
                 value={expiresAt}
                 onChange={event => setExpiresAt(event.target.value)}
@@ -291,6 +299,9 @@ export function ManageCreditCouponsPage({
             <Label>Restrict to user email (optional)</Label>
             <Input
               aria-label='Restrict to user email (optional)'
+              type='email'
+              autoComplete='off'
+              enterKeyHint='go'
               value={email}
               onChange={event => setEmail(event.target.value)}
               onKeyDown={submitOnEnter}

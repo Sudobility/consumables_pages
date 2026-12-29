@@ -86,16 +86,17 @@ export function HistoryLayout<T extends Record<string, any>>({
         <>
           {/* Wide windows: a table */}
           <Box className='hidden sm:flex sm:flex-col'>
-            <Table
+            <Table<T>
               compact
+              aria-label={title}
               columns={columns.map(column => ({
                 key: column.key,
                 label: column.label,
                 align: column.align ?? 'left',
-                render: (row: unknown) => column.render(row as T),
+                render: row => column.render(row),
               }))}
               data={rows}
-              keyExtractor={row => rowKey(row as T)}
+              keyExtractor={rowKey}
             />
           </Box>
 

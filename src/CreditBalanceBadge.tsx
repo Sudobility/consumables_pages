@@ -1,20 +1,22 @@
 /**
  * @fileoverview Inline credit balance badge for topbar integration.
- * Displays a pill-shaped badge with the current balance. Pressable when
+ * Displays a pill-shaped badge with a coin icon and the current balance. Pressable when
  * onClick is provided, otherwise static.
  */
 
-import { Badge, Button, Text, cn } from '@sudobility/ui/components';
+import {
+  Badge,
+  CurrencyDollarIconSolid,
+  Pressable,
+  Text,
+  cn,
+} from '@sudobility/ui/components';
 import type { CreditBalanceBadgeProps } from './types';
 
 /**
  * Renders a small inline badge showing the user's credit balance.
  * Primary when balance > 0, danger when it is 0. Renders nothing when the
  * balance is null.
- *
- * The coin icon the earlier web and React Native badges drew is gone: the
- * `@sudobility/ui` contract offers no icon set yet, and a hand-drawn SVG is a
- * DOM element on web and a `react-native-svg` one on RN.
  *
  * @param props - See {@link CreditBalanceBadgeProps} for full prop documentation.
  */
@@ -30,6 +32,8 @@ export function CreditBalanceBadge({
         size='xs'
         weight='medium'
         color='muted'
+        role='status'
+        aria-label='Loading balance'
         className={cn('animate-pulse px-2.5 py-1', className)}
       >
         ...
@@ -44,6 +48,7 @@ export function CreditBalanceBadge({
       variant={balance > 0 ? 'primary' : 'danger'}
       size='sm'
       pill
+      icon={<CurrencyDollarIconSolid aria-hidden className='h-3.5 w-3.5' />}
       className={onClick ? undefined : className}
     >
       {balance}
@@ -53,14 +58,12 @@ export function CreditBalanceBadge({
   if (!onClick) return badge;
 
   return (
-    <Button
-      variant='ghost'
-      size='sm'
+    <Pressable
       aria-label={`Credit balance: ${balance}`}
       onClick={() => onClick()}
-      className={cn('h-auto rounded-full p-0 hover:opacity-80', className)}
+      className={cn('rounded-full hover:opacity-80', className)}
     >
       {badge}
-    </Button>
+    </Pressable>
   );
 }
