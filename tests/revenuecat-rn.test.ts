@@ -5,9 +5,9 @@
  * before anybody signs in, a purchase is not, and neither is attempted without
  * a key.
  *
- * `react-native-purchases` is an optional peer that this package does not
- * install, and the adapter loads it with a bare `require` (in
- * purchases-sdk.native.ts). So the module
+ * The adapter is built on `@sudobility/payments`, which runs here for real:
+ * `react-native-purchases` is an optional peer that is not installed, and
+ * the library's store file loads it with a bare `require`. So the module
  * loader is intercepted here and answers with a stand-in shaped like the real
  * module: the SDK on `default`, enums beside it.
  */
@@ -21,6 +21,9 @@ import {
   it,
   vi,
 } from 'vitest';
+
+import { keysFor } from './keys';
+import { usePaymentsPlatform } from './payments-platform';
 
 type Sdk = ReturnType<typeof createSdk>;
 
@@ -114,31 +117,28 @@ afterAll(() => {
 afterEach(() => {
   installed = undefined;
   vi.restoreAllMocks();
-  vi.doUnmock('@sudobility/ui');
-  vi.doUnmock('../src/adapters/purchases-sdk');
+  usePaymentsPlatform('web');
 });
 
-/** A fresh adapter module: its key, user and SDK state are module-level. */
+/**
+ * A fresh adapter and a fresh @sudobility/payments: the key, the user and
+ * the SDK state are module-level there.
+ */
 async function loadAdapter(os = 'ios') {
   vi.resetModules();
-  // The platform comes from @sudobility/ui, as Metro resolves it.
-  vi.doMock('@sudobility/ui', () => ({ UI_PLATFORM: os }));
-  // Metro picks the .native loader; vitest resolves the web one, so point it
-  // at the native file, whose bare `require` the loader hook above answers.
-  vi.doMock(
-    '../src/adapters/purchases-sdk',
-    () => import('../src/adapters/purchases-sdk.native')
-  );
-  return import('../src/adapters/revenuecat-rn');
+  // The store file of @sudobility/payments that Metro picks on `os`; its
+  // bare `require` of the store SDK is what the loader hook above answers.
+  usePaymentsPlatform(os);
+  return import('../src/adapters');
 }
 
 describe('loading the SDK', () => {
   it('calls the SDK on the module’s default export', async () => {
     const sdk = install(createSdk());
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
 
-    await rn.createConsumablesRNAdapter().getOfferings();
+    await rn.createCreditAdapter().getOfferings();
 
     expect(sdk.configure).toHaveBeenCalledTimes(1);
     expect(sdk.configure).toHaveBeenCalledWith({ apiKey: 'rc_key' });
@@ -148,8 +148,8 @@ describe('loading the SDK', () => {
   it('configures the SDK once, however often it is used', async () => {
     const sdk = install(createSdk());
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
-    const adapter = rn.createConsumablesRNAdapter();
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
+    const adapter = rn.createCreditAdapter();
 
     await adapter.getOfferings();
     await adapter.setUserId?.('user_1');
@@ -161,11 +161,11 @@ describe('loading the SDK', () => {
   it('says so when react-native-purchases is not installed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
 
-    await expect(
-      rn.createConsumablesRNAdapter().getOfferings()
-    ).rejects.toThrow('react-native-purchases is not installed');
+    await expect(rn.createCreditAdapter().getOfferings()).rejects.toThrow(
+      'react-native-purchases is not installed'
+    );
   });
 });
 
@@ -174,7 +174,7 @@ describe('without a key', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const sdk = install(createSdk());
     const rn = await loadAdapter();
-    const adapter = rn.createConsumablesRNAdapter();
+    const adapter = rn.createCreditAdapter();
 
     await expect(adapter.getOfferings()).rejects.toThrow(
       'RevenueCat not configured'
@@ -190,11 +190,11 @@ describe('without a key', () => {
     const sdk = install(createSdk());
     const rn = await loadAdapter();
 
-    await rn.setConsumablesRNUser('user_1', 'ada@example.com');
+    await rn.setCreditUser('user_1', 'ada@example.com');
 
     expect(sdk.configure).not.toHaveBeenCalled();
     expect(sdk.logIn).not.toHaveBeenCalled();
-    expect(rn.hasConsumablesRNUser()).toBe(false);
+    expect(rn.hasCreditUser()).toBe(false);
   });
 });
 
@@ -202,9 +202,9 @@ describe('getOfferings', () => {
   it('reads the catalog before anybody has signed in', async () => {
     const sdk = install(createSdk());
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
 
-    const { all } = await rn.createConsumablesRNAdapter().getOfferings();
+    const { all } = await rn.createCreditAdapter().getOfferings();
 
     expect(sdk.logIn).not.toHaveBeenCalled();
     expect(all).toEqual({
@@ -247,8 +247,8 @@ describe('getOfferings', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const sdk = install(createSdk());
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
-    const adapter = rn.createConsumablesRNAdapter();
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
+    const adapter = rn.createCreditAdapter();
 
     sdk.getOfferings.mockRejectedValueOnce(new Error('Network down'));
     await expect(adapter.getOfferings()).rejects.toThrow('Network down');
@@ -264,11 +264,9 @@ describe('the current user', () => {
   it('logs the user in and records their email', async () => {
     const sdk = install(createSdk());
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
 
-    await rn
-      .createConsumablesRNAdapter()
-      .setUserId?.('user_1', 'ada@example.com');
+    await rn.createCreditAdapter().setUserId?.('user_1', 'ada@example.com');
 
     expect(sdk.logIn).toHaveBeenCalledTimes(1);
     expect(sdk.logIn).toHaveBeenCalledWith('user_1');
@@ -276,27 +274,27 @@ describe('the current user', () => {
       email: 'ada@example.com',
     });
     expect(sdk.logOut).not.toHaveBeenCalled();
-    expect(rn.hasConsumablesRNUser()).toBe(true);
+    expect(rn.hasCreditUser()).toBe(true);
   });
 
   it('keeps the user when the email cannot be recorded', async () => {
     const sdk = install(createSdk());
     sdk.setAttributes.mockRejectedValue(new Error('attributes unavailable'));
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
 
-    await rn.setConsumablesRNUser('user_1', 'ada@example.com');
+    await rn.setCreditUser('user_1', 'ada@example.com');
 
-    expect(rn.hasConsumablesRNUser()).toBe(true);
+    expect(rn.hasCreditUser()).toBe(true);
   });
 
   it('does not log the same user in twice', async () => {
     const sdk = install(createSdk());
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
 
-    await rn.setConsumablesRNUser('user_1');
-    await rn.setConsumablesRNUser('user_1');
+    await rn.setCreditUser('user_1');
+    await rn.setCreditUser('user_1');
 
     expect(sdk.logIn).toHaveBeenCalledTimes(1);
   });
@@ -304,12 +302,9 @@ describe('the current user', () => {
   it('does not start a second login for a user whose login is under way', async () => {
     const sdk = install(createSdk());
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
 
-    await Promise.all([
-      rn.setConsumablesRNUser('user_1'),
-      rn.setConsumablesRNUser('user_1'),
-    ]);
+    await Promise.all([rn.setCreditUser('user_1'), rn.setCreditUser('user_1')]);
 
     expect(sdk.logIn).toHaveBeenCalledTimes(1);
   });
@@ -317,10 +312,10 @@ describe('the current user', () => {
   it('logs the previous user out before the next one in', async () => {
     const sdk = install(createSdk());
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
 
-    await rn.setConsumablesRNUser('user_1');
-    await rn.setConsumablesRNUser('user_2');
+    await rn.setCreditUser('user_1');
+    await rn.setCreditUser('user_2');
 
     expect(sdk.logOut).toHaveBeenCalledTimes(1);
     expect(sdk.logIn.mock.calls).toEqual([['user_1'], ['user_2']]);
@@ -332,8 +327,8 @@ describe('the current user', () => {
   it('logs out on sign-out, and only a user it logged in', async () => {
     const sdk = install(createSdk());
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
-    const adapter = rn.createConsumablesRNAdapter();
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
+    const adapter = rn.createCreditAdapter();
 
     // Nobody was logged in: the SDK would refuse, so it is not asked.
     await adapter.setUserId?.(undefined);
@@ -342,19 +337,19 @@ describe('the current user', () => {
     await adapter.setUserId?.('user_1');
     await adapter.setUserId?.(undefined);
     expect(sdk.logOut).toHaveBeenCalledTimes(1);
-    expect(rn.hasConsumablesRNUser()).toBe(false);
+    expect(rn.hasCreditUser()).toBe(false);
   });
 
   it('forgets the user even when the SDK fails to log out', async () => {
     const sdk = install(createSdk());
     sdk.logOut.mockRejectedValue(new Error('already anonymous'));
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
 
-    await rn.setConsumablesRNUser('user_1');
-    await rn.clearConsumablesRNUser();
+    await rn.setCreditUser('user_1');
+    await rn.clearCreditUser();
 
-    expect(rn.hasConsumablesRNUser()).toBe(false);
+    expect(rn.hasCreditUser()).toBe(false);
   });
 });
 
@@ -362,8 +357,8 @@ describe('purchase', () => {
   async function signedIn(os = 'ios') {
     const sdk = install(createSdk());
     const rn = await loadAdapter(os);
-    rn.configureConsumablesRNAdapter('rc_key');
-    const adapter = rn.createConsumablesRNAdapter();
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
+    const adapter = rn.createCreditAdapter();
     await adapter.setUserId?.('user_1');
     return { sdk, adapter };
   }
@@ -373,11 +368,11 @@ describe('purchase', () => {
     // own id: paid for, and never credited.
     const sdk = install(createSdk());
     const rn = await loadAdapter();
-    rn.configureConsumablesRNAdapter('rc_key');
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
 
     await expect(
       rn
-        .createConsumablesRNAdapter()
+        .createCreditAdapter()
         .purchase({ packageId: 'pkg_5', offeringId: 'credits' })
     ).rejects.toThrow('RevenueCat user not set');
     expect(sdk.purchasePackage).not.toHaveBeenCalled();
@@ -402,12 +397,12 @@ describe('purchase', () => {
       const sdk = install(createSdk());
       sdk.logIn.mockRejectedValueOnce(new Error('offline'));
       const rn = await loadAdapter();
-      rn.configureConsumablesRNAdapter('rc_key');
-      const adapter = rn.createConsumablesRNAdapter();
+      rn.configureCreditPayments({ keys: keysFor('rc_key') });
+      const adapter = rn.createCreditAdapter();
       await expect(
         adapter.setUserId?.('user_1', 'ada@example.com')
       ).rejects.toThrow('offline');
-      expect(rn.hasConsumablesRNUser()).toBe(false);
+      expect(rn.hasCreditUser()).toBe(false);
       return { sdk, adapter };
     }
 
@@ -515,5 +510,188 @@ describe('purchase', () => {
       offeringId: 'credits',
     });
     expect(result.source).toBe(source);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// `storePurchase: 'strict'`: for an API that confirms a checkout by the
+// store's own transaction (music_app_rn). The default is everything above.
+
+describe("createCreditAdapter({ storePurchase: 'strict' })", () => {
+  const buy = { packageId: 'pkg_5', offeringId: 'credits' };
+  /** What the store returns for a purchase, with an older one on record. */
+  const bought = (transactionIdentifier?: string) => ({
+    productIdentifier: 'credits_5',
+    ...(transactionIdentifier
+      ? {
+          transaction: {
+            transactionIdentifier,
+            productIdentifier: 'credits_5',
+            purchaseDate: '2027-01-01T00:00:00Z',
+          },
+        }
+      : {}),
+    customerInfo: {
+      entitlements: { active: {}, all: {} },
+      nonSubscriptionTransactions: [
+        {
+          transactionIdentifier: 'txn_old',
+          productIdentifier: 'credits_5',
+          purchaseDate: '2026-12-01T00:00:00Z',
+        },
+      ],
+    },
+  });
+
+  async function strictAdapter(os = 'ios') {
+    const sdk = install(createSdk());
+    const rn = await loadAdapter(os);
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
+    const adapter = rn.createCreditAdapter({ storePurchase: 'strict' });
+    return { sdk, rn, adapter };
+  }
+
+  it('refuses to sell to nobody', async () => {
+    const { sdk, adapter } = await strictAdapter();
+    await expect(adapter.purchase(buy)).rejects.toThrow(
+      'Sign in again before purchasing credits.'
+    );
+    await adapter.setUserId?.('user_1');
+    await adapter.setUserId?.(undefined);
+    await expect(adapter.purchase(buy)).rejects.toThrow(
+      'Sign in again before purchasing credits.'
+    );
+    expect(sdk.purchasePackage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ios', 'apple'],
+    ['macos', 'apple'],
+    ['android', 'google'],
+  ])(
+    'on %s reports the transaction the store returned, not an earlier one',
+    async (os, source) => {
+      const { sdk, adapter } = await strictAdapter(os);
+      await adapter.setUserId?.('user_1');
+      sdk.purchasePackage.mockResolvedValue(bought('txn_store'));
+      await expect(adapter.purchase(buy)).resolves.toEqual({
+        transactionId: 'txn_store',
+        productId: 'credits_5',
+        credits: 5,
+        priceCents: 499,
+        currency: 'USD',
+        source,
+      });
+      expect(sdk.purchasePackage).toHaveBeenCalledWith(
+        creditsOffering.availablePackages[0]
+      );
+    }
+  );
+
+  it('buys from the offering named or not at all', async () => {
+    const { sdk, adapter } = await strictAdapter();
+    await adapter.setUserId?.('user_1');
+    await expect(
+      adapter.purchase({ packageId: 'pkg_100', offeringId: 'credits' })
+    ).rejects.toThrow('This credit package is no longer available.');
+    // The default would find it in another offering.
+    await expect(
+      adapter.purchase({ packageId: 'pkg_100', offeringId: 'gone' })
+    ).rejects.toThrow('This credit package is no longer available.');
+    expect(sdk.purchasePackage).not.toHaveBeenCalled();
+  });
+
+  it('refuses a purchase the store returned no transaction for', async () => {
+    const { sdk, adapter } = await strictAdapter();
+    await adapter.setUserId?.('user_1');
+    sdk.purchasePackage.mockResolvedValue(bought());
+    await expect(adapter.purchase(buy)).rejects.toThrow(
+      'The store has not confirmed this purchase yet.'
+    );
+  });
+
+  it('refuses a purchase the store reports for another product', async () => {
+    const { sdk, adapter } = await strictAdapter();
+    await adapter.setUserId?.('user_1');
+    sdk.purchasePackage.mockResolvedValue({
+      ...bought('txn_store'),
+      productIdentifier: 'credits_100',
+    });
+    await expect(adapter.purchase(buy)).rejects.toThrow(
+      'The store has not confirmed this purchase yet.'
+    );
+  });
+
+  it.each([
+    ['changed', 'user_2'],
+    ['signed out', undefined],
+  ])(
+    'refuses when the account %s while the store sheet was up',
+    async (_what, next) => {
+      const { sdk, adapter } = await strictAdapter();
+      await adapter.setUserId?.('user_1');
+      sdk.purchasePackage.mockImplementation(async () => {
+        void adapter.setUserId?.(next);
+        return bought('txn_store');
+      });
+      await expect(adapter.purchase(buy)).rejects.toThrow(
+        'The purchasing account changed.'
+      );
+    }
+  );
+
+  it('tries a failed sign-in again before the purchase', async () => {
+    const { sdk, adapter } = await strictAdapter();
+    sdk.logIn.mockRejectedValueOnce(new Error('offline'));
+    await expect(adapter.setUserId?.('user_1')).rejects.toThrow('offline');
+    sdk.purchasePackage.mockResolvedValue(bought('txn_store'));
+    await expect(adapter.purchase(buy)).resolves.toMatchObject({
+      transactionId: 'txn_store',
+    });
+    expect(sdk.logIn).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['the SDK’s own mark', { userCancelled: true }],
+    ['the SDK’s error code', { code: '1' }],
+    ['a frozen error', { code: '1', frozen: true }],
+  ])('always marks a cancel (%s)', async (_name, marks) => {
+    const { sdk, adapter } = await strictAdapter();
+    Object.assign(sdk, {
+      PURCHASES_ERROR_CODE: { PURCHASE_CANCELLED_ERROR: '1' },
+    });
+    await adapter.setUserId?.('user_1');
+    const { frozen, ...rest } = marks as { frozen?: boolean };
+    const thrown = Object.assign(new Error('Purchase was cancelled.'), rest);
+    sdk.purchasePackage.mockRejectedValue(
+      frozen ? Object.freeze(thrown) : thrown
+    );
+    await expect(adapter.purchase(buy)).rejects.toMatchObject({
+      userCancelled: true,
+    });
+  });
+
+  it('passes on the store’s own error for a purchase that failed', async () => {
+    const { sdk, adapter } = await strictAdapter();
+    await adapter.setUserId?.('user_1');
+    const failure = Object.assign(new Error('Payment declined'), { code: '3' });
+    sdk.purchasePackage.mockRejectedValue(failure);
+    const caught = await adapter.purchase(buy).catch(error => error as Error);
+    expect(caught).toBe(failure);
+    expect((caught as { userCancelled?: boolean }).userCancelled).not.toBe(
+      true
+    );
+  });
+
+  it('changes nothing for an adapter without the option', async () => {
+    const sdk = install(createSdk());
+    const rn = await loadAdapter('ios');
+    rn.configureCreditPayments({ keys: keysFor('rc_key') });
+    const adapter = rn.createCreditAdapter();
+    await adapter.setUserId?.('user_1');
+    sdk.purchasePackage.mockResolvedValue(bought('txn_store'));
+    await expect(adapter.purchase(buy)).resolves.toMatchObject({
+      transactionId: 'txn_old',
+    });
   });
 });

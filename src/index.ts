@@ -40,27 +40,47 @@ export type { RevenueCatCreditStoreProps } from './RevenueCatCreditStore';
 
 export type { ConsumableSource } from '@sudobility/types';
 
-// RevenueCat adapters (implement consumables_client's ConsumablesAdapter).
-// Inject via initializeConsumables({ adapter: createConsumablesAdapter() }),
-// which picks the platform's SDK; the per-SDK functions stay for hosts that
-// name one.
+// The RevenueCat adapter (consumables_client's ConsumablesAdapter), built on
+// @sudobility/payments:
+//   configureCreditPayments({ keys, siteUrl });
+//   initializeConsumables({ adapter: createCreditAdapter() });
+// The platform decides the store. Also at `@sudobility/consumables_pages/adapters`,
+// without the UI.
 export {
-  configureConsumablesAdapter,
-  createConsumablesAdapter,
-  setConsumablesUser,
-  clearConsumablesUser,
-  hasConsumablesUser,
-  configureConsumablesWebAdapter,
-  createConsumablesWebAdapter,
-  setConsumablesWebUser,
-  clearConsumablesWebUser,
-  hasConsumablesWebUser,
-  configureConsumablesRNAdapter,
-  createConsumablesRNAdapter,
-  setConsumablesRNUser,
-  clearConsumablesRNUser,
-  hasConsumablesRNUser,
-  createNativeCreditAdapter,
-  type NativeCreditStoreOptions,
-  type RevenueCatNativeStore,
+  // What an app uses.
+  configureCreditPayments,
+  createCreditAdapter,
+  setCreditUser,
+  clearCreditUser,
+  hasCreditUser,
+  type CreditPaymentsConfig,
+  type CreditAdapterOptions,
+  // What configurePayments needs for credits to behave as they always did.
+  CONSUMABLES_PAYMENTS_OPTIONS,
 } from './adapters';
+
+// What a refused purchase says (Windows: checkout continues in the browser).
+// The pages read it from `purchaseError`; these are for a store of the
+// host's own design.
+export {
+  creditPurchaseFeedback,
+  isCreditCheckoutInBrowser,
+  CREDIT_CHECKOUT_OPENED_TEXT,
+  CREDIT_CHECKOUT_OPEN_FAILED_TEXT,
+} from './checkoutNotice';
+
+// The web checkout route (`/<lang>/checkout`), where Windows sends buyers.
+export {
+  CheckoutRoute,
+  useCheckoutRedirect,
+  useCheckoutRequest,
+  creditCheckoutProps,
+  parseCheckoutUrl,
+  resolveCheckoutTarget,
+  type CheckoutRedirect,
+  type CheckoutRedirectOptions,
+  type CheckoutRequest,
+  type CheckoutTarget,
+  type CheckoutTargetOptions,
+  type CheckoutUrlInput,
+} from './checkout';

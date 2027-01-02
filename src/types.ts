@@ -26,6 +26,17 @@ export interface CreditStorePageLabels {
   errorTitle: string;
   loginRequired: string;
   loginButton?: string;
+  /**
+   * Windows: the notice shown once the checkout was opened in the browser
+   * (`purchaseError`). Defaults to English (`CREDIT_CHECKOUT_OPENED_TEXT`).
+   */
+  checkoutOpened?: string;
+  /**
+   * Windows: the error shown when the browser could not be opened;
+   * `{{url}}` is replaced with the address. Defaults to English
+   * (`CREDIT_CHECKOUT_OPEN_FAILED_TEXT`).
+   */
+  checkoutOpenFailed?: string;
 }
 
 /** Formatting functions for the CreditStorePage component. */
@@ -42,6 +53,31 @@ export interface CreditStorePageProps {
   isLoading: boolean;
   isPurchasing: boolean;
   error: string | null;
+  /**
+   * Something the buyer should know that is not a failure, shown as a
+   * neutral notice above the packages: for instance that checkout continues
+   * in the browser (React Native Windows, where the app opens the web
+   * store). Already localized by the host. Hosts that sell in place (the
+   * web, the platform stores) leave it out.
+   */
+  notice?: string | null;
+  /**
+   * What the last purchase was refused with: `usePurchaseCredits().error`,
+   * as it is. The page says it: as a notice when the checkout went on in
+   * the browser (Windows; `labels.checkoutOpened`), under the error title
+   * otherwise. Shown before `error`; `notice`, when given, wins over its
+   * notice. A host that passes it leaves the purchase error out of `error`.
+   */
+  purchaseError?: unknown;
+  /**
+   * If set, the card of this package is outlined (the web checkout route:
+   * `creditCheckoutProps`). It is the store's package id (`storePackageId`)
+   * or the page's `packageId`. Nothing is bought until the buyer presses
+   * its button.
+   */
+  initialPackageId?: string;
+  /** The offering `initialPackageId` belongs to, when several hold it. */
+  initialOfferingId?: string;
   onPurchase: (packageId: string) => Promise<void>;
   onLoginClick: () => void;
   labels: CreditStorePageLabels;

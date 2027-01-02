@@ -14,6 +14,8 @@ import {
   Row,
   Text,
 } from '@sudobility/ui/components';
+import type { CreditPackage } from '@sudobility/consumables_client';
+import { creditPurchaseFeedback } from './checkoutNotice';
 import { LoadingSpinner } from './LoadingSpinner';
 import type { CreditStorePageProps } from './types';
 
@@ -33,7 +35,11 @@ export function CreditStorePage({
   packages,
   isLoading,
   isPurchasing,
-  error,
+  error: hostError,
+  notice: hostNotice,
+  purchaseError,
+  initialPackageId,
+  initialOfferingId,
   onPurchase,
   onLoginClick,
   labels,
@@ -41,6 +47,18 @@ export function CreditStorePage({
   className,
 }: CreditStorePageProps) {
   const purchaseDisabled = isPurchasing || !isAuthenticated;
+  // A refused purchase is a notice when the checkout went on in the browser
+  // (Windows), an error otherwise.
+  const feedback = creditPurchaseFeedback(purchaseError, labels);
+  const notice = hostNotice ?? feedback.notice;
+  const error = feedback.error ?? hostError;
+  const isInitialPackage = (pkg: CreditPackage) =>
+    initialPackageId !== undefined &&
+    (pkg.storePackageId === initialPackageId ||
+      pkg.packageId === initialPackageId) &&
+    (initialOfferingId === undefined ||
+      pkg.offeringId === undefined ||
+      pkg.offeringId === initialOfferingId);
 
   return (
     <Column className={className}>
@@ -77,6 +95,9 @@ export function CreditStorePage({
         />
       )}
 
+      {/* Notice: not a failure, so no error title and no error colour */}
+      {notice && <Alert variant='info' description={notice} className='mb-6' />}
+
       {/* Login prompt */}
       {!isAuthenticated && (
         <Box className='mb-6 rounded-lg border border-warning/30 bg-warning/10 p-4'>
@@ -106,7 +127,15 @@ export function CreditStorePage({
         <Row wrap spacing='none' align='stretch' className='-m-2'>
           {packages.map(pkg => (
             <Box key={pkg.packageId} className='w-full p-2 sm:w-1/2 lg:w-1/3'>
-              <Card variant='bordered' padding='lg' className='shadow-sm'>
+              <Card
+                variant='bordered'
+                padding='lg'
+                className={
+                  isInitialPackage(pkg)
+                    ? 'border-2 border-primary shadow-sm'
+                    : 'shadow-sm'
+                }
+              >
                 <Column align='center'>
                   <Text size='3xl' weight='bold' align='center'>
                     {formatters.formatCredits(pkg.credits)}

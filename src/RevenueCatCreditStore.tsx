@@ -18,6 +18,10 @@ export interface RevenueCatCreditStoreProps {
   labels: CreditStorePageLabels;
   formatters: CreditStorePageFormatters;
   className?: string;
+  /** Outline this package (the web checkout route: `creditCheckoutProps`). */
+  initialPackageId?: string;
+  /** The offering `initialPackageId` belongs to. */
+  initialOfferingId?: string;
 }
 
 /** Loads RevenueCat products, performs purchases, and renders the shared store UI. */
@@ -28,6 +32,8 @@ export function RevenueCatCreditStore({
   labels,
   formatters,
   className,
+  initialPackageId,
+  initialOfferingId,
 }: RevenueCatCreditStoreProps) {
   const balance = useBalance();
   const products = useConsumableProducts(offeringId);
@@ -40,12 +46,12 @@ export function RevenueCatCreditStore({
       packages={products.packages}
       isLoading={balance.isLoading || products.isLoading}
       isPurchasing={purchase.isPurchasing}
-      error={
-        purchase.error?.message ??
-        balance.error?.message ??
-        products.error?.message ??
-        null
-      }
+      // The page says a refused purchase itself: on Windows the checkout
+      // goes on in the browser, which is a notice and not an error.
+      purchaseError={purchase.error}
+      error={balance.error?.message ?? products.error?.message ?? null}
+      initialPackageId={initialPackageId}
+      initialOfferingId={initialOfferingId}
       onPurchase={async packageId => {
         const selected = products.packages.find(
           pkg => pkg.packageId === packageId

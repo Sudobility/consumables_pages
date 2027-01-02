@@ -1,85 +1,66 @@
 /**
- * The RevenueCat adapters: implementations of consumables_client's
- * `ConsumablesAdapter` seam, one per SDK.
+ * The RevenueCat adapter: consumables_client's `ConsumablesAdapter`, built
+ * on `@sudobility/payments` (`./revenuecat.ts`), which reaches the store of
+ * each platform and loads its SDK: the App Store on iOS and macOS, Google
+ * Play on Android, RevenueCat Web Billing on the web and Windows.
  *
- * - `revenuecat-web.ts` wraps `@revenuecat/purchases-js` (web);
- * - `revenuecat-rn.ts` wraps `react-native-purchases` (iOS, Android, and a
- *   host that bridges a different store module through
- *   `createNativeCreditAdapter`).
+ *     configureCreditPayments({ keys, siteUrl });
+ *     initializeConsumables({ adapter: createCreditAdapter() });
  *
- * Both SDKs are optional peers and are loaded lazily, so an app installs only
- * the one its platform uses. The platform-neutral functions below pick the
- * SDK from `UI_PLATFORM`; inject with
- * `initializeConsumables({ adapter: createConsumablesAdapter() })`.
+ * This entry (`@sudobility/consumables_pages/adapters`) holds no UI: it is
+ * what a test or a host without the pages imports.
  */
-import { UI_PLATFORM } from '@sudobility/ui';
-import type { ConsumablesAdapter } from '@sudobility/consumables_client';
+import { refreshConsumablesBalance } from '@sudobility/consumables_client';
+import { configurePayments, onReturnFromCheckout } from '@sudobility/payments';
 
 import {
-  clearConsumablesWebUser,
-  configureConsumablesWebAdapter,
-  createConsumablesWebAdapter,
-  hasConsumablesWebUser,
-  setConsumablesWebUser,
-} from './revenuecat-web';
-import {
-  clearConsumablesRNUser,
-  configureConsumablesRNAdapter,
-  createConsumablesRNAdapter,
-  hasConsumablesRNUser,
-  setConsumablesRNUser,
-} from './revenuecat-rn';
+  CONSUMABLES_PAYMENTS_OPTIONS,
+  type CreditPaymentsConfig,
+} from './revenuecat';
 
 export {
-  clearConsumablesWebUser,
-  configureConsumablesWebAdapter,
-  createConsumablesWebAdapter,
-  hasConsumablesWebUser,
-  setConsumablesWebUser,
-};
+  CONSUMABLES_PAYMENTS_OPTIONS,
+  createCreditAdapter,
+  setCreditUser,
+  clearCreditUser,
+  hasCreditUser,
+  type CreditAdapterOptions,
+  type CreditPaymentsConfig,
+} from './revenuecat';
+// What a refused purchase says (Windows: checkout continues in the browser).
 export {
-  clearConsumablesRNUser,
-  configureConsumablesRNAdapter,
-  createConsumablesRNAdapter,
-  hasConsumablesRNUser,
-  setConsumablesRNUser,
-};
-export {
-  createNativeCreditAdapter,
-  type NativeCreditStoreOptions,
-  type RevenueCatNativeStore,
-} from './revenuecat-rn';
+  creditPurchaseFeedback,
+  isCreditCheckoutInBrowser,
+  CREDIT_CHECKOUT_OPENED_TEXT,
+  CREDIT_CHECKOUT_OPEN_FAILED_TEXT,
+} from '../checkoutNotice';
 
-const isWeb = () => UI_PLATFORM === 'web';
+let stopRefreshingOnReturn: (() => void) | null = null;
 
-/** Gives the platform's RevenueCat adapter its API key. */
-export function configureConsumablesAdapter(revenueCatApiKey: string): void {
-  if (isWeb()) configureConsumablesWebAdapter(revenueCatApiKey);
-  else configureConsumablesRNAdapter(revenueCatApiKey);
-}
-
-/** The platform's RevenueCat adapter: purchases-js on web, react-native-purchases elsewhere. */
-export function createConsumablesAdapter(): ConsumablesAdapter {
-  return isWeb() ? createConsumablesWebAdapter() : createConsumablesRNAdapter();
-}
-
-/** Signs the platform's RevenueCat SDK in as this user. */
-export function setConsumablesUser(
-  userId: string,
-  email?: string
-): Promise<void> {
-  return isWeb()
-    ? setConsumablesWebUser(userId, email)
-    : setConsumablesRNUser(userId, email);
-}
-
-/** Signs the platform's RevenueCat SDK out (on sign-out). */
-export async function clearConsumablesUser(): Promise<void> {
-  if (isWeb()) clearConsumablesWebUser();
-  else await clearConsumablesRNUser();
-}
-
-/** Whether the platform's RevenueCat SDK is signed in as a user. */
-export function hasConsumablesUser(): boolean {
-  return isWeb() ? hasConsumablesWebUser() : hasConsumablesRNUser();
+/**
+ * Gives RevenueCat every platform's key at once, as credits always
+ * configured it (`CONSUMABLES_PAYMENTS_OPTIONS`). Call once at start-up,
+ * before `initializeConsumables`. Nothing is loaded until first use.
+ *
+ * On Windows it also reads the balance again when the buyer comes back
+ * from the browser checkout (`refreshConsumablesBalance`), so no app does.
+ */
+export function configureCreditPayments(config: CreditPaymentsConfig): void {
+  configurePayments({
+    keys: config.keys,
+    ...(config.siteUrl ? { siteUrl: config.siteUrl } : {}),
+    ...(config.checkoutReturnWindowMs !== undefined
+      ? { checkoutReturnWindowMs: config.checkoutReturnWindowMs }
+      : {}),
+    ...CONSUMABLES_PAYMENTS_OPTIONS,
+  });
+  stopRefreshingOnReturn?.();
+  // Fires on Windows only.
+  stopRefreshingOnReturn = onReturnFromCheckout(() => {
+    try {
+      void Promise.resolve(refreshConsumablesBalance()).catch(() => undefined);
+    } catch {
+      // Credits not initialized: nothing to refresh.
+    }
+  });
 }

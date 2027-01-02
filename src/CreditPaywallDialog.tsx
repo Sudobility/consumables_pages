@@ -29,6 +29,10 @@ export function CreditPaywallDialog({
   isLoading,
   isPurchasing,
   error,
+  notice,
+  purchaseError,
+  initialPackageId,
+  initialOfferingId,
   onPurchase,
   onLoginClick,
   labels,
@@ -59,6 +63,10 @@ export function CreditPaywallDialog({
         isLoading={isLoading}
         isPurchasing={isPurchasing}
         error={error}
+        notice={notice}
+        purchaseError={purchaseError}
+        initialPackageId={initialPackageId}
+        initialOfferingId={initialOfferingId}
         onPurchase={onPurchase}
         onLoginClick={onLoginClick}
         labels={{ ...labels, title: '' }}

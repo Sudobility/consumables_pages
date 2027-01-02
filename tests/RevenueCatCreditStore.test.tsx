@@ -176,4 +176,36 @@ describe('RevenueCatCreditStore', () => {
     expect(queryByText('Purchasing...')).not.toBeNull();
     expect(queryByText('Buy')).toBeNull();
   });
+
+  it('says a checkout that went on in the browser as a notice, with no app code', async () => {
+    hooks({
+      purchase: {
+        error: Object.assign(new Error('Checkout opened in your browser.'), {
+          userCancelled: true,
+          checkoutOpened: true,
+          localized: false,
+        }),
+      },
+    });
+    const { queryByText } = await render(
+      <RevenueCatCreditStore
+        {...props}
+        labels={{ ...props.labels, checkoutOpened: 'Im Browser geöffnet.' }}
+      />
+    );
+    expect(queryByText('Im Browser geöffnet.')).not.toBeNull();
+    expect(queryByText('Error')).toBeNull();
+  });
+
+  it('outlines the package it was opened on', async () => {
+    hooks();
+    const { container } = await render(
+      <RevenueCatCreditStore
+        {...props}
+        initialPackageId='pkg_5'
+        initialOfferingId='credits'
+      />
+    );
+    expect(container.querySelectorAll('.border-primary')).toHaveLength(1);
+  });
 });

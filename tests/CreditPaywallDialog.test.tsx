@@ -129,6 +129,14 @@ describe('CreditPaywallDialog', () => {
     expect(screen.getByText('Purchase failed')).toBeInTheDocument();
   });
 
+  it('passes a notice through to the store', () => {
+    renderDialog({ notice: 'Checkout continues in your browser.' });
+    expect(
+      screen.getByText('Checkout continues in your browser.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Error')).toBeNull();
+  });
+
   it('offers login instead of purchase when signed out', () => {
     const { props } = renderDialog({ isAuthenticated: false });
     fireEvent.click(screen.getByRole('button', { name: 'Log in' }));

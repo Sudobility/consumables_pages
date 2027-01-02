@@ -11,11 +11,12 @@ It replaces `@sudobility/consumables_pages_rn`.
 Published to **GitHub Packages** (`@sudobility:registry=https://npm.pkg.github.com`).
 
 Peers: `react`, `@sudobility/ui`, `@sudobility/consumables_client`,
-`@sudobility/types`, plus what `@sudobility/ui/components` needs on the
+`@sudobility/payments`, `@sudobility/types`, plus what `@sudobility/ui/components` needs on the
 platform (`@sudobility/components` and `@sudobility/design` on web;
 `@sudobility/components-rn`, `react-native` and `nativewind` on React Native).
-The purchase SDK is an optional peer: `@revenuecat/purchases-js` on web,
-`react-native-purchases` on React Native.
+The purchase SDK is an optional peer that `@sudobility/payments` loads:
+`@revenuecat/purchases-js` on web and Windows, `react-native-purchases` on
+iOS, Android and macOS.
 
 ## Setup
 
@@ -33,44 +34,107 @@ Initialize `consumables_client` with the platform's RevenueCat adapter:
 ```ts
 import { initializeConsumables } from '@sudobility/consumables_client';
 import {
-  configureConsumablesAdapter,
-  createConsumablesAdapter,
-  setConsumablesUser,
-  clearConsumablesUser,
+  configureCreditPayments,
+  createCreditAdapter,
+  setCreditUser,
+  clearCreditUser,
 } from '@sudobility/consumables_pages';
 
-configureConsumablesAdapter(REVENUECAT_API_KEY);
-initializeConsumables({ apiClient, adapter: createConsumablesAdapter() });
+// Once, at start-up. Every platform's key at once; this platform's is used.
+configureCreditPayments({
+  keys: { ios, macos, android, web, windows },
+  siteUrl: 'https://example.com', // Windows opens its checkout here
+});
+initializeConsumables({
+  apiClient,
+  adapter: createCreditAdapter({
+    language: () => i18n.language, // Windows: the checkout route's language
+    workspaceId: () => currentWorkspaceId, // Windows: passed in the URL
+  }),
+});
 // on sign-in / sign-out
-await setConsumablesUser(user.uid, user.email);
-await clearConsumablesUser();
+await setCreditUser(user.uid, user.email);
+await clearCreditUser();
 ```
 
-The neutral functions pick the SDK from `UI_PLATFORM`; the per-SDK ones
-(`…ConsumablesWeb…`, `…ConsumablesRN…`) remain, and `createNativeCreditAdapter`
-takes a host's own store bridge (`RevenueCatNativeStore`) for macOS/Windows.
+The adapter is built on `@sudobility/payments`, which decides the store
+from the platform: the App Store on iOS and macOS, Google Play on Android,
+RevenueCat Web Billing on the web and Windows. An app names no store and
+has no per-platform file for this.
 
-## Components
-
-| Component | |
-| --- | --- |
-| `CreditStorePage` | Balance panel and a grid of packages (1 / 2 from `sm` / 3 from `lg`) |
-| `CreditPaywallDialog` | `CreditStorePage` in the shared `FormModal`, titled with why it opened |
-| `PurchaseHistoryPage`, `UsageHistoryPage` | Table from `sm`, cards below; "load more" |
-| `CreditBalanceBadge` | Pill with the balance, pressable with `onClick` |
-| `RevenueCatCreditStore` | Store connected to `consumables_client` (balance, catalog, purchase) |
-| `CreditHistoryPage` | Both history feeds, with pagination |
-| `RedeemCreditCouponPage`, `ManageCreditCouponsPage` | Coupon redemption and admin (English copy) |
-
-All user-facing strings of the store and history pages come through `labels`,
-and dates/amounts through `formatters`. The pages do not scroll: on React
-Native put them in a `ScrollView`:
+**Windows.** The adapter's `purchase` opens
+`<siteUrl>/<lang>/checkout?kind=credits&workspace=…&package=…&offering=…`
+in the browser and rejects with an error marked `userCancelled` (so
+`consumables_client` releases the checkout it prepared on the API) and
+`checkoutOpened`. Hand the purchase error to the store and it says it as a
+notice, not as an error:
 
 ```tsx
-<ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 16 }}>
-  <CreditStorePage {...storeProps} />
-</ScrollView>
+const purchase = usePurchaseCredits();
+<CreditStorePage
+  purchaseError={purchase.error}
+  error={balance.error?.message ?? products.error?.message ?? null}
+  labels={{ ...labels, checkoutOpened: t('…'), checkoutOpenFailed: t('…') }}
+  …
+/>
 ```
+
+`labels.checkoutOpened` and `labels.checkoutOpenFailed` (`{{url}}` is the
+address) default to English. `RevenueCatCreditStore` does this itself;
+`CreditPaywallDialog` takes the same props; a store of the app's own
+design calls `creditPurchaseFeedback(error, labels)`. When the app is
+active again within 30 minutes `configureCreditPayments` calls
+`refreshConsumablesBalance()`. No app code is involved.
+
+**The web checkout route.** A web app serves `/<lang>/checkout`:
+
+```tsx
+<Route path="checkout" element={
+  <CheckoutRoute location={location} creditsPath="credits"
+    navigate={path => navigate(path, { replace: true })}
+    onWorkspace={id => selectWorkspace(id)} />
+} />
+
+// on the store page
+const request = useCheckoutRequest(location);
+<CreditStorePage {...props} {...creditCheckoutProps(request)} />
+```
+
+`CheckoutRoute` sends the buyer to `/<lang>/<creditsPath>?kind=credits&package=…`
+(`subscriptionPath` for an app that also sells a subscription; `enabled`,
+`fallbackPath`); the store outlines that package (`initialPackageId`,
+`initialOfferingId`). Nothing is bought by arriving. Sign-in and workspace
+switching stay with the app.
+
+Without a `language` prop the route takes it from the URL: the segment before
+`/checkout`, else the first path segment, else `en`.
+
+**A store purchase held to what was asked.**
+`createCreditAdapter({ storePurchase: 'strict' })` is for an API that
+confirms a checkout by the store's own transaction (iOS, Android, macOS;
+ignored on Web Billing): the package is bought from the offering named or
+not at all ("This credit package is no longer available."), the buyer is
+the user last given to `setUserId`, before and after the store sheet ("Sign
+in again before purchasing credits.", "The purchasing account changed."),
+the purchase is reported by the transaction the store returned for it and
+refused without one or for another product ("The store has not confirmed
+this purchase yet."), and a cancel is always marked `userCancelled: true`.
+The default is unchanged.
+
+**Without the UI.** `@sudobility/consumables_pages/adapters` exports the
+adapter functions and the checkout-notice helpers
+(`creditPurchaseFeedback`, `isCreditCheckoutInBrowser`, the two English
+texts) and imports no page: for a Jest test in a React Native app, or a
+module that must not load the UI.
+
+**0.1.9 is breaking for anyone on the former names.** The deprecated
+aliases are removed: `configureConsumablesAdapter`,
+`createConsumablesAdapter`, `set|clear|hasConsumablesUser`, the per-SDK
+sets (`…ConsumablesWeb…`, `…ConsumablesRN…`), `createNativeCreditAdapter`
+with `RevenueCatNativeStore` / `NativeCreditStoreOptions`, and the types
+`ConsumablesAdapterOptions` / `ConsumablesConfigureOptions`.
+`@sudobility/payments` `docs/app-migration.md`, section (l), names the
+replacement for each.
 
 ## Migrating from `@sudobility/consumables_pages_rn`
 
@@ -82,8 +146,9 @@ Native put them in a `ScrollView`:
   longer scrolls (wrap it in the screen's `ScrollView`), and
   `CreditPaywallDialog`'s `className` now goes on the store inside the
   dialog, not the panel.
-- The adapter functions keep their names; `configureConsumablesAdapter` and
-  friends are the platform-neutral equivalents.
+- The adapter functions are `configureCreditPayments` /
+  `createCreditAdapter` / `set|clear|hasCreditUser`; the former names are
+  gone (0.1.9).
 
 ## Commands
 

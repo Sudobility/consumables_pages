@@ -29,9 +29,9 @@ how an app wires it. It replaced `consumables_pages_rn` (plan
   platform file here.
 - Non-UI libraries stay as they are: `@sudobility/consumables_client` (hooks,
   `ConsumablesApiClient`, the `ConsumablesAdapter` seam), `@sudobility/types`.
-- Behavior that differs by device is a branch on `UI_PLATFORM` (the adapter
-  pick, the RN adapter's `apple`/`google` source) or a breakpoint class, in
-  the same file. Responsive layout is classes NativeWind also understands:
+- Behavior that differs by device is a breakpoint class or a branch on
+  `UI_PLATFORM`, in the same file. Where credits are sold is not ours to
+  branch on: `@sudobility/payments` decides by platform file. Responsive layout is classes NativeWind also understands:
   history pages render a table in `hidden sm:flex` and cards in `sm:hidden`;
   the store grid is a wrapping `Row` of `w-full sm:w-1/2 lg:w-1/3` cells (no
   CSS grid on React Native). Keep the table: it is the only place the
@@ -56,20 +56,99 @@ how an app wires it. It replaced `consumables_pages_rn` (plan
   React Native a `ScrollView` with the safe-area insets). The paywall is the
   shared `FormModal`, which scrolls its own body.
 
-## The RevenueCat adapters (`src/adapters/`)
+## The RevenueCat adapter (`src/adapters/`)
 
-Implementations of `consumables_client`'s `ConsumablesAdapter`, one per SDK,
-both optional peers loaded lazily: `revenuecat-web.ts`
-(`@revenuecat/purchases-js`, `import()`) and `revenuecat-rn.ts`
-(`react-native-purchases`, `require`, plus `createNativeCreditAdapter` for a
-host bridging another store module). Each SDK load sits **directly in a `try`
-block**: that is what makes Metro treat it as an optional dependency, so an
-RN app without the web SDK still bundles (and a web bundle reports the RN SDK
-as not installed). `configureConsumablesAdapter` / `createConsumablesAdapter`
-/ `set|clear|hasConsumablesUser` pick the SDK from `UI_PLATFORM`.
-`tests/revenuecat-rn.test.ts` holds the RN adapter to the web adapter's rules
-(catalog readable signed out, purchase only as a set user, the same refusals
-without a key, a failed login retried before a purchase).
+**What an app uses** (`payments/docs/app-migration.md` is the recipe):
+`configureCreditPayments({ keys, siteUrl })`, `createCreditAdapter(options?)`,
+`setCreditUser` / `clearCreditUser` / `hasCreditUser`. No store named, no
+platform file. `configureCreditPayments` also registers the one
+`onReturnFromCheckout` listener that calls `refreshConsumablesBalance()`
+(Windows); calling it again replaces the listener.
+
+`revenuecat.ts` maps `@sudobility/payments` (a required peer) to
+`consumables_client`'s `ConsumablesAdapter` and holds the adapter and the
+user functions; `index.ts` holds `configureCreditPayments` and re-exports
+the rest with the checkout-notice helpers. The library decides the store
+from its platform file (the App Store on iOS/macOS, Google Play on Android,
+RevenueCat Web Billing on the web and Windows) and loads the SDK; both SDKs
+stay optional peers that apps install.
+
+- **0.1.9 is breaking for anyone on the former names**: the deprecated
+  aliases are removed (plan `sudobility/plans/payments.md`, step 5):
+  `configureConsumablesAdapter`, `createConsumablesAdapter`,
+  `set|clear|hasConsumablesUser`, the `…ConsumablesRN…` and
+  `…ConsumablesWeb…` sets, `createNativeCreditAdapter`
+  (`native-credit.ts`, `RevenueCatNativeStore`, `NativeCreditStoreOptions`),
+  `ConsumablesAdapterOptions`, `ConsumablesConfigureOptions`, and the
+  "adapter of the other family" code. `payments/docs/app-migration.md` (l)
+  lists the replacement for each. Do not bring one back:
+  `tests/surface.test.ts` lists every export.
+- **Entries**: `.` and `./adapters` (`src/adapters/index.ts`: the adapter
+  functions and `../checkoutNotice`, no page and no `@sudobility/ui` at
+  run time, so an app's Jest test can load it; it still needs
+  `consumables_client` resolvable). Each has a `react-native` condition to
+  `src`. Keep UI out of `src/adapters/` and `src/checkoutNotice.ts`.
+- **`storePurchase: 'strict'`** (`createCreditAdapter` option, stores only;
+  `music_app_rn`): `offeringLookup: 'exact'`, `userChangeCheck:
+  'before-and-after'`, the buyer is the user last given to the adapter's
+  `setUserId` ("Sign in again before purchasing credits." without one,
+  "The purchasing account changed." when it differs afterwards), the
+  transaction id is the purchase outcome's own ("The store has not
+  confirmed this purchase yet." without one or for another product),
+  `package-not-found` is "This credit package is no longer available.", a
+  cancel is always marked `userCancelled: true` (the thrown object itself
+  when it can be marked). The default (`'lenient'`) is what the package
+  always did; do not change it. `tests/revenuecat-rn.test.ts` holds both.
+- **No source file names either RevenueCat SDK, not even in a comment or a
+  message** (write "the web SDK" / "the store SDK"): an iOS, Android or
+  macOS bundle must not hold the web SDK's name, and a web bundle must not
+  hold the store SDK's. `tests/purchases-js-sdk.test.ts` holds it.
+- **What is the credit stack's own stays in the mapper**: `credits` from
+  `product.metadata.credits`; a web purchase without a confirmed
+  transaction for that product is refused ("The store has not confirmed
+  this credit purchase yet."); a store purchase reports the customer's last
+  non-subscription transaction, else `rn_<time>`; `priceCents`, `currency`,
+  `source`. The API prepare/confirm steps stay in `consumables_client`.
+- **The mapper keeps what the two former adapters did**:
+  `CONSUMABLES_PAYMENTS_OPTIONS` (anonymous configure then `logIn`, the
+  email as a customer attribute, a failing `logOut` stops the sign-in, a
+  new anonymous web id per page, an overtaken web sign-in dropped), the
+  SDK's own error rethrown instead of the library's wrapper, a cancelled
+  web checkout rethrown as a copy marked `userCancelled`, the buyer checked
+  before a web checkout only. `payments/docs/mapping.md`, "Differences",
+  lists them; `tests/revenuecat-rn.test.ts` and `tests/revenuecat-web.test.ts`
+  hold them against the real library with only the SDK modules stubbed.
+- On Windows the library's `purchase` opens
+  `<siteUrl>/<lang>/checkout?kind=credits&…` and the mapper rejects with an
+  error marked `userCancelled` + `checkoutOpened` (`consumables_client`
+  releases the prepared API checkout on `userCancelled`; do not drop it).
+  A browser that did not open is `userCancelled` + `checkoutOpened: false`
+  + `checkoutOpenFailed` + `url`. Without a host message
+  (`checkoutOpenedMessage` / `checkoutOpenFailedMessage`) the error is
+  marked `localized: false`. The apps hand `usePurchaseCredits().error` to
+  `CreditStorePage` / `CreditPaywallDialog` as `purchaseError`
+  (`RevenueCatCreditStore` does it itself) and the page says it
+  (`src/checkoutNotice.ts`, `creditPurchaseFeedback`): an info `Alert` from
+  `labels.checkoutOpened`, or an error from `labels.checkoutOpenFailed`
+  (`{{url}}`), English by default; any other error under the error title.
+  `notice` stays for a notice of the host's own and wins. The adapter's
+  methods are closures: taking `setUserId` / `getOfferings` off it works.
+- **`src/checkout.ts` is the web `/<lang>/checkout` route**:
+  `useCheckoutRequest(location)`, `useCheckoutRedirect` / `CheckoutRoute`
+  (router-agnostic: the app passes `location` and `navigate`),
+  `creditCheckoutProps(request)` → the store's `initialPackageId` /
+  `initialOfferingId` (the card is outlined; matched on `storePackageId`
+  or `packageId`). The parsing is `@sudobility/payments`'
+  (`parseCheckoutUrl`, `resolveCheckoutTarget`); `subscription_pages` holds
+  the same file, keep the two alike. Without a `language` option the route
+  takes it from the URL: the segment before `/checkout`, else the first
+  path segment (`languageOfPath`), else `en`. `adapters/index.ts`,
+  `adapters/revenuecat.ts` and `checkout.ts` are the only files that import
+  `@sudobility/payments` (`tests/purchases-js-sdk.test.ts`).
+- Tests run `@sudobility/payments` for real (`vitest.config.ts` inlines it
+  so SDK mocks reach it). `tests/payments-platform.ts` points its `./store`
+  at the platform file Metro would pick; the store SDK's `require` is
+  answered through `Module._load`.
 
 ## Commands
 
@@ -83,6 +162,6 @@ is in `files`).
 
 Before `@sudobility/ui` is published, test against the sibling working trees:
 from `~/projects`, `ui/scripts/dev-sync.sh
-mail_box_components,mail_box_components_rn,ui,building_blocks,building_blocks_rn
-consumables_pages`. A `bun install` here replaces the copies; run it again
+mail_box_components,mail_box_components_rn,ui,building_blocks,building_blocks_rn,payments
+consumables_pages` (`payments` only while its version here is unpublished). A `bun install` here replaces the copies; run it again
 after one.
